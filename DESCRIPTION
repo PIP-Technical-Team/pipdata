@@ -42,10 +42,10 @@ Depends:
     R (>= 4.4)
 Remotes: 
     github::pip-technical-team/wbpip@DEV_v2,
-    github::PIP-Technical-Team/pipload@PROD,
-    github::PIP-Technical-team/pipfun@PROD,
-    github::PIP-Technical-Team/pipaux@PROD,
+    github::PIP-Technical-Team/pipload@4ef0d90a974cb6ff0725da69373bde421dd04ad5,
+    github::PIP-Technical-Team/pipfun@c31f7f12b346f4a5dd25813cbf0724443aacd651,
+    github::PIP-Technical-Team/pipaux@088d7fcde073d4a92b80c6364cf9fcc43cad47f0,
     worldbank/dlw,
-    randrescastaneda/stamp
+    github::randrescastaneda/stamp@95890411e8bf9db842593c2b0ab68ec4f2a66b25
 URL: https://pip-technical-team.github.io/pipdata/
 Config/roxygen2/version: 8.0.0

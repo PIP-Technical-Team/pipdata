@@ -495,8 +495,12 @@ pd_engine_read_boundary <- function(access) {
       if (!pd_engine_string(path) || !pd_engine_string(pin) ||
           tolower(trimws(pin)) %in% c("latest", "current", "available", "oldest", "select", "pick", "choose", "0") ||
           grepl("^[+-][0-9]+$", pin)) rlang::abort("Reads require an explicit exact declared parent pin.")
+      read_path <- as.character(fs::path_abs(path))
+      windows <- .Platform$OS.type == "windows"
+      if (windows) read_path <- tolower(read_path)
       matching <- Filter(function(parent) {
-        identical(tolower(as.character(fs::path_abs(path))), tolower(parent$path)) &&
+        declared_path <- if (windows) tolower(parent$path) else parent$path
+        identical(read_path, declared_path) &&
           (fun == "st_execution_info" || identical(pin, parent$version_id))
       }, access$parents)
       if (length(matching) != 1L) rlang::abort("Read is not an effective declared parent path/version.")
