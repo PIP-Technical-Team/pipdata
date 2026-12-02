@@ -31,8 +31,13 @@ add_attr(ls, measure, aux_data, keys)
 
 ## Value
 
-The input `ls` with a new element named `measure` appended, or
-unmodified if no matching auxiliary rows were found.
+The input `ls` with a new element named `measure` appended.
+
+## Details
+
+Missing or duplicate matching primary keys abort with
+`pipdata_dependency_input_missing` or
+`pipdata_dependency_input_ambiguous`, respectively.
 
 ## See also
 

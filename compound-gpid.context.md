@@ -368,6 +368,24 @@ For detailed technical walkthrough, see `docs/pipeline_overview.qmd`.
   history. See
   `.cg-docs/solutions/data-quality/2026-09-01-consume-durable-invalidation-during-restart-planning.md`.
 
+### Private M2 Microdata Contract (2026-11-06)
+
+- The private `pd_deflate_microdata()` route is distinct from public
+  legacy
+  [`pd_deflation()`](https://pip-technical-team.github.io/pipdata/reference/pd_deflation.md):
+  retain daily-LCU `welfare` and `welfare_lcu`, emit dynamic
+  `welfare_YYYY` from explicit vintage selections, and preserve input
+  row order. CPI, PPP and population domains resolve independently. The
+  bounded primary leaves weights unchanged; area controls use exact-year
+  population shares with aligned weights, never `hsize`. This does not
+  activate production or supersede the public output contract above.
+- Frozen code is insufficient without strict admission: require exact
+  consumed metadata names, reject matrix selections, and validate factor
+  levels/codes before decoding. Reject positive-welfare/zero-result
+  underflow while keeping genuine zeros valid. All retained
+  helper/registry/arithmetic/admission code enters request proof. See
+  `.cg-docs/solutions/data-quality/2026-11-06-strict-admission-for-frozen-numerical-calculations.md`.
+
 ## Work in Progress
 
 Currently tracked via `.cg-docs/plans/`: - **Active**: Code Quality &
@@ -385,6 +403,31 @@ coverage. See `roadmap.json` for individual feature tracking.
   applies to `expect_error()`, `expect_message()`, and
   `expect_condition()`. See
   `.cg-docs/solutions/testing-patterns/2026-05-29-expect-warning-returns-condition-not-value.md`.
+
+### Contained Recipe Verification (2026-11-06)
+
+- On macOS, the private M2 TEST runner must set
+  `pipdata.engine_test_root` to the exact absolute directory after
+  resolving symbolic links. The recipe context must resolve to that same
+  directory and match an initialized Stamp alias. Recipe paths are
+  case-sensitive and cannot resolve through a link to a different path.
+  The option has no default and does not configure release storage.
+  Windows still requires `E:`; other platforms are not enabled.
+- Hook decoding can load namespaces: the isolated preparation must prove
+  zero added namespaces, restore both temporary namespace lookups,
+  inspect source hooks before actual loads, and bind child
+  home/cache/temp/library/output paths to resolved E locations. The
+  tested Windows alias-spelling workaround is not a portable storage
+  design; prove one physical store and preserve explicit recipe aliases
+  and legacy fixture path auto-detection.
+- Exact legacy parent reads do not prove persisted byte checksums.
+  Preserve actual producer pins, create public-API checksum-bearing
+  consumer parents with a nonempty typed source-pin field, and compare
+  exact payload readback. Final success still requires request-aware
+  calculation and exact receipt, payload and semantic metadata checks;
+  test exceptions alone do not prove no save. The six-file TEST proof
+  does not replace built-package/production validation. See
+  `.cg-docs/solutions/environment-issues/2026-11-06-contained-r-preflight-and-certified-parents.md`.
 
 ## Workspace Notes
 

@@ -389,6 +389,48 @@ follows: <code><a href="../reference/inv_dlw_load.html">inv_dlw_load()</a></code
 -&gt; <code><a href="../reference/save_pip_data.html">save_pip_data()</a></code> (write cleaned data and metadata to
 PIP storage). No deflation step is part of this chain.</p>
 </div>
+<div class="section level3">
+<h3 id="offline-upstream-acceptance">Offline upstream acceptance<a class="anchor" aria-label="anchor" href="#offline-upstream-acceptance"></a>
+</h3>
+<p><code>tests/testthat/test-one-survey-upstream-acceptance.R</code>
+exercises one synthetic <code>AAA</code>/2010/<code>SYNA</code> GPWG
+survey in an inspected, disposable E-drive child. Only the external
+catalog, survey download and raw GitHub acquisition are substituted. The
+selected validator, CPI/PPP/PFW producers, auxiliary loaders, PFW merge,
+cleaning/recode, metadata construction and storage remain real. The
+country-list prerequisite and supplemental population/GDP/PCE tables are
+disclosed fixtures, not certified producer outputs.</p>
+<p>The independent row-level expectations are annual LCU welfare
+<code>365, 730, 1095, 1460</code>, daily welfare
+<code>1, 2, 3, 4</code>, and person weights <code>10, 20, 30, 40</code>.
+Exact readback uses the receipts recorded by the acceptance run, not
+whichever version is latest. For example, after that isolated run:</p>
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="co"># Use the actual clean_pin and metadata_pin from the acceptance receipts.</span></span>
+<span><span class="co"># Run only inside the configured disposable child, never production aliases.</span></span>
+<span><span class="va">clean</span> <span class="op">&lt;-</span> <span class="fu">pipload</span><span class="fu">::</span><span class="fu"><a href="https://pip-technical-team.github.io/pipload/reference/pip_read.html" class="external-link">pip_read</a></span><span class="op">(</span></span>
+<span>  id <span class="op">=</span> <span class="st">"AAA_2010_SYNA_INC_GPWG"</span>, alias <span class="op">=</span> <span class="st">"pip"</span>, version <span class="op">=</span> <span class="va">clean_pin</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">metadata</span> <span class="op">&lt;-</span> <span class="fu">pipload</span><span class="fu">::</span><span class="fu"><a href="https://pip-technical-team.github.io/pipload/reference/pip_read.html" class="external-link">pip_read</a></span><span class="op">(</span></span>
+<span>  id <span class="op">=</span> <span class="st">"AAA_2010_SYNA_INC_GPWG"</span>, alias <span class="op">=</span> <span class="st">"pip_meta"</span>, version <span class="op">=</span> <span class="va">metadata_pin</span></span>
+<span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/stopifnot.html" class="external-link">stopifnot</a></span><span class="op">(</span></span>
+<span>  <span class="fu"><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical</a></span><span class="op">(</span><span class="va">clean</span><span class="op">$</span><span class="va">welfare</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">2</span>, <span class="fl">3</span>, <span class="fl">4</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  <span class="fu"><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical</a></span><span class="op">(</span><span class="va">clean</span><span class="op">$</span><span class="va">weight</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">10</span>, <span class="fl">20</span>, <span class="fl">30</span>, <span class="fl">40</span><span class="op">)</span><span class="op">)</span>,</span>
+<span>  <span class="fu"><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical</a></span><span class="op">(</span><span class="va">metadata</span><span class="op">$</span><span class="va">survey_id</span>, <span class="st">"AAA_2010_SYNA_V01_M_V01_A_GMD_GPWG"</span><span class="op">)</span></span>
+<span><span class="op">)</span></span></code></pre></div>
+<p>The test also requires a malformed counterpart to be rejected without
+downstream cleaning or metadata saves. Its executed results,
+input/output pins and remaining gaps belong in the execution Work
+Report,
+<code>.cg-docs/work-reports/2026-11-03-one-survey-upstream-acceptance.md</code>;
+this illustrative chunk is not evidence of a pass. Offline stage
+acceptance does not establish live DLW access, stamp-selected
+orchestration, incremental/restart behavior, deflation, a mean, or
+complete M2 readiness. Use the inspected runner recorded in the Work
+Report rather than running the acceptance test in an ambient session;
+its child-only guard prevents unconfigured execution.</p>
+</div>
 </div>
 <div class="section level2">
 <h2 id="deflation-is-a-separate-step">Deflation is a separate step<a class="anchor" aria-label="anchor" href="#deflation-is-a-separate-step"></a>
@@ -398,7 +440,7 @@ single cleaned survey’s welfare values using CPI, PPP, and population
 auxiliary data. It is <strong>not</strong> called automatically by
 <code><a href="../reference/pd_process_data.html">pd_process_data()</a></code> — it must be run afterwards, per survey,
 once cleaned data exists in PIP storage:</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># Mode A: pass a cleaned survey directly (aux auto-loaded from the master</span></span>
 <span><span class="co"># inventory when cpi/ppp/pop are NULL)</span></span>
 <span><span class="va">dt</span> <span class="op">&lt;-</span> <span class="fu">pipload</span><span class="fu">::</span><span class="fu"><a href="https://pip-technical-team.github.io/pipload/reference/pip_read.html" class="external-link">pip_read</a></span><span class="op">(</span>id <span class="op">=</span> <span class="st">"BOL_2022_EH_INC_ALL"</span>, alias <span class="op">=</span> <span class="st">"pip"</span><span class="op">)</span></span>
@@ -412,7 +454,7 @@ locates a survey (by <code>id_name</code> or by filter arguments such as
 <code>country_code</code>/<code>surveyid_year</code>/<code>module</code>),
 loads it, and deflates it in one call — useful when you don’t already
 have the survey’s <code>pip_id</code> in hand:</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">bol_deflated</span> <span class="op">&lt;-</span> <span class="fu">pipload</span><span class="fu">::</span><span class="fu"><a href="https://pip-technical-team.github.io/pipload/reference/load_pip_deflated_data.html" class="external-link">load_pip_deflated_data</a></span><span class="op">(</span>id_name <span class="op">=</span> <span class="st">"BOL_2022_EH_INC_ALL"</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># Or filter by country/year/module instead of a known id_name</span></span>
