@@ -7,30 +7,55 @@
 #' @param inv A one-row data.frame (or data.table) from the DLW inventory.
 #'   Must contain a `survey_id` column.
 #'   When present, `latest_version_id` selects the validated raw version.
+#'   For a valid, available row with a `file_path`, use only its `.qs2`
+#'   filename in the configured DLW store, preserving its spelling. The stem
+#'   must match `survey_id` apart from letter case, the extension is checked
+#'   without regard to case, and the row must supply an exact version ID.
+#'   Rows without a filename keep the legacy `survey_id` lookup.
 #'
 #' @return A `data.table` with PIP class and survey-ID attributes.
 #'
 #' @family pd_process_data pipeline
 #' @export
 inv_dlw_load <- function(inv) {
-  #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  # computations   ---------
-  #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  survey_id <- inv[["survey_id"]]
+  version <- inv[["latest_version_id"]]
+  file_path <- inv[["file_path"]]
+  id_name <- survey_id
 
-  # Load survey files
+  if (!is.null(file_path) && !identical(file_path, "") &&
+      !identical(file_path, NA_character_)) {
+    .assert_clean_eligible_inv_row(inv)
+    invalid <- function(message) {
+      rlang::abort(message, class = c("pipdata_clean_validation_error", "piperr"))
+    }
+
+    if (!is.character(version) || length(version) != 1L || is.na(version) ||
+        !nzchar(trimws(version)) || tolower(trimws(version)) %in%
+          c("available", "latest", "current", "oldest", "select", "pick",
+            "choose", "0") || grepl("^[+-][0-9]+$", trimws(version))) {
+      invalid("A validated DLW file_path requires an exact raw version ID.")
+    }
+    if (!is.character(file_path) || length(file_path) != 1L ||
+        is.na(file_path)) {
+      invalid("A validated DLW file_path requires a .qs2 filename.")
+    }
+    # Keep the recorded filename's spelling, never its directory.
+    file_name <- sub("^.*/", "", gsub("\\", "/", file_path, fixed = TRUE))
+    if (!endsWith(tolower(file_name), ".qs2")) {
+      invalid("A validated DLW file_path requires a .qs2 filename.")
+    }
+    file_id <- sub("[.]qs2$", "", file_name, ignore.case = TRUE)
+    if (!identical(tolower(file_id), tolower(survey_id))) {
+      invalid("The validated DLW filename does not match the survey ID.")
+    }
+    id_name <- file_name
+  }
 
   dt <- pipload::load_dlw_data(
-    id_name = inv$survey_id, version = inv$latest_version_id, verbose = FALSE
+    id_name = id_name, version = version, verbose = FALSE
   )
-
-  # Add data from inventory to attributes of data table and add pip class
-
-  dt <- data_to_dt(dt, inv$survey_id)
-
-  #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  # Return   ---------
-  #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  return(dt)
+  return(data_to_dt(dt, survey_id))
 }
 
 #' Convert loaded DLW data to a data.table with survey attributes

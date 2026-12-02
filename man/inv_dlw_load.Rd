@@ -9,7 +9,12 @@ inv_dlw_load(inv)
 \arguments{
 \item{inv}{A one-row data.frame (or data.table) from the DLW inventory.
 Must contain a \code{survey_id} column.
-When present, \code{latest_version_id} selects the validated raw version.}
+When present, \code{latest_version_id} selects the validated raw version.
+For a valid, available row with a \code{file_path}, use only its \code{.qs2}
+filename in the configured DLW store, preserving its spelling. The stem
+must match \code{survey_id} apart from letter case, the extension is checked
+without regard to case, and the row must supply an exact version ID.
+Rows without a filename keep the legacy \code{survey_id} lookup.}
 }
 \value{
 A \code{data.table} with PIP class and survey-ID attributes.
