@@ -341,10 +341,20 @@ pd_engine_string <- function(x) {
 
 pd_engine_path <- function(path, root) {
   if (!pd_engine_string(path)) rlang::abort("Recipe path must be a character scalar.")
+  windows <- .Platform$OS.type == "windows"
+  mac <- identical(Sys.info()[["sysname"]], "Darwin")
   absolute <- as.character(fs::path_norm(fs::path_abs(path, start = root)))
+  if (!windows && (!mac || !startsWith(absolute, paste0(root, "/")) ||
+      !identical(as.character(fs::path_real(root)), root))) {
+    rlang::abort("Recipe path escapes the initialized TEST root.")
+  }
   cursor <- absolute
   suffix <- character()
-  while (!fs::file_exists(cursor) && !fs::dir_exists(cursor)) {
+  repeat {
+    if (mac && fs::is_link(cursor)) {
+      rlang::abort("Recipe path escapes the initialized TEST root (symbolic link).")
+    }
+    if (fs::file_exists(cursor) || fs::dir_exists(cursor)) break
     suffix <- c(fs::path_file(cursor), suffix)
     parent <- fs::path_dir(cursor)
     if (identical(as.character(parent), cursor)) rlang::abort("Unresolvable recipe path.")
@@ -353,10 +363,15 @@ pd_engine_path <- function(path, root) {
   resolved <- as.character(fs::path_real(cursor))
   if (length(suffix)) resolved <- do.call(fs::path, as.list(c(resolved, suffix)))
   resolved <- as.character(resolved)
-  if (.Platform$OS.type == "windows") resolved <- tolower(resolved)
-  if (!grepl("^e:/", resolved, ignore.case = TRUE) ||
-      !startsWith(tolower(resolved), paste0(tolower(root), "/"))) {
-    rlang::abort("Recipe path escapes the initialized E root.")
+  if (windows) {
+    resolved <- tolower(resolved)
+    if (!grepl("^e:/", resolved, ignore.case = TRUE) ||
+        !startsWith(resolved, paste0(tolower(root), "/"))) {
+      rlang::abort("Recipe path escapes the initialized E root.")
+    }
+  } else if (!identical(resolved, absolute)) {
+    # Do not let a Mac path resolve to a different location or spelling.
+    rlang::abort("Recipe path escapes the initialized TEST root (path changed).")
   }
   return(resolved)
 }
@@ -374,10 +389,24 @@ pd_engine_prepare <- function(recipes) {
       !pd_engine_string(context$root) || !fs::is_absolute_path(context$root) ||
       !fs::dir_exists(context$root)) fail("Invalid explicit TEST context/root.")
   root <- as.character(fs::path_real(context$root))
-  if (!grepl("^e:/", root, ignore.case = TRUE)) fail("Context root must resolve on E.")
-  if (.Platform$OS.type == "windows") root <- tolower(root)
+  windows <- .Platform$OS.type == "windows"
+  if (windows) {
+    if (!grepl("^e:/", root, ignore.case = TRUE)) fail("Context root must resolve on E.")
+    root <- tolower(root)
+  } else if (identical(Sys.info()[["sysname"]], "Darwin")) {
+    # Private runner option: one canonical directory, set explicitly per run.
+    if (identical(root, "/") || !identical(getOption("pipdata.engine_test_root"), root)) {
+      fail("Mac TEST context root must equal the canonical pipdata.engine_test_root.")
+    }
+  } else {
+    fail("This TEST engine supports only Windows and macOS.")
+  }
   aliases <- stamp::st_alias_list()
-  matching <- aliases$alias[tolower(aliases$root) == tolower(root)]
+  matching <- if (windows) {
+    aliases$alias[tolower(aliases$root) == root]
+  } else {
+    aliases$alias[aliases$root == root]
+  }
   if (!length(matching)) fail("Context root must already be initialized in stamp.")
   alias <- sort(matching)[[1L]]
   config <- stamp::st_alias_get(alias)
@@ -425,6 +454,10 @@ pd_engine_prepare <- function(recipes) {
   })
   paths <- vapply(prepared, function(node) node$request$path, character(1L))
   if (anyDuplicated(paths)) fail("Recipes require unique output paths.")
+  # A Mac test volume can map case variants to the same location.
+  if (!windows && anyDuplicated(tolower(paths))) {
+    fail("Mac TEST recipe output paths must not differ only by case.")
+  }
   for (node in prepared) {
     for (parent in node$request$parents) {
       if (is.null(parent$version_id) && !parent$path %in% paths) {

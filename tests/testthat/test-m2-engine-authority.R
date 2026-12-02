@@ -1,4 +1,4 @@
-# Fixtures stay under the runner's explicitly selected E store. No auto helpers.
+# Fixtures stay under the runner's explicitly selected TEST store. No auto helpers.
 m2_run <- function(fixture, nodes, ...) {
   before <- list(options = options(), aliases = stamp::st_alias_list(),
                  stamp = stamp::st_opts(.get = TRUE))
@@ -343,13 +343,24 @@ test_that("bounded invalid inputs add no successful output version", {
 })
 
 m2_fixture <- function() {
-  base <- file.path(Sys.getenv("PIP_ROOT_DIR"), "..", "phase2")
-  base <- normalizePath(base, winslash = "/", mustWork = FALSE)
-  stopifnot(grepl("^E:/", base, ignore.case = TRUE))
+  mac <- identical(Sys.info()[["sysname"]], "Darwin")
+  if (mac) {
+    run <- Sys.getenv("PDM2_RUN")
+    stopifnot(nzchar(run), fs::is_absolute_path(run), dir.exists(run))
+    base <- file.path(normalizePath(run), "phase2")
+  } else {
+    base <- file.path(Sys.getenv("PIP_ROOT_DIR"), "..", "phase2")
+    base <- normalizePath(base, winslash = "/", mustWork = FALSE)
+    stopifnot(grepl("^E:/", base, ignore.case = TRUE))
+  }
   dir.create(base, recursive = TRUE, showWarnings = FALSE)
   root <- tempfile("authority-", tmpdir = base)
   stopifnot(dir.create(root))
   root <- normalizePath(root, winslash = "/")
+  if (mac) {
+    withr::local_options(list(pipdata.engine_test_root = root),
+                         .local_envir = parent.frame())
+  }
   alias <- paste0("authority-", Sys.getpid(), "-", basename(root))
   stamp::st_init(root, alias = alias, verbose = FALSE)
   stamp::st_opts(versioning = "content", retain_versions = Inf,
@@ -379,6 +390,85 @@ m2_mock_read <- function(fn) {
   formals(fn) <- formals(pipload::pip_read)
   fn
 }
+
+test_that("Mac TEST builds only at the exact configured initialized root", {
+  skip_if_not(identical(Sys.info()[["sysname"]], "Darwin"))
+  f <- m2_fixture()
+  result <- m2_run(f, list(m2_node()))
+  expect_identical(result$status, "built")
+  expect_identical(pipload::pip_read(result$path, "rds", result$version_id,
+                                    f$alias, FALSE), 1L)
+})
+
+test_that("Mac TEST rejects missing, inexact or uninitialized approval", {
+  skip_if_not(identical(Sys.info()[["sysname"]], "Darwin"))
+  f <- m2_fixture()
+  sibling <- paste0(f$root, "-sibling")
+  expect_true(dir.create(sibling))
+  area <- dirname(f$root)
+  before <- fs::dir_ls(area, all = TRUE, recurse = TRUE)
+  files_before <- length(fs::dir_ls(area, all = TRUE, recurse = TRUE, type = "file"))
+  for (allowed in list(NULL, ".", paste0(f$root, "/."), sibling)) {
+    options(pipdata.engine_test_root = allowed)
+    expect_error(m2_run(f, list(m2_node())), "pipdata\\.engine_test_root",
+                 class = "pipdata_engine_recipe_error")
+  }
+  options(pipdata.engine_test_root = sibling)
+  other <- f
+  other$context$root <- sibling
+  expect_error(m2_run(other, list(m2_node())), "initialized in stamp",
+               class = "pipdata_engine_recipe_error")
+  options(pipdata.engine_test_root = f$root)
+  other <- f
+  other$context$identity <- "PROD"
+  expect_error(m2_run(other, list(m2_node())), "Invalid explicit TEST",
+               class = "pipdata_engine_recipe_error")
+  expect_identical(fs::dir_ls(area, all = TRUE, recurse = TRUE), before)
+  expect_length(fs::dir_ls(area, all = TRUE, recurse = TRUE, type = "file"),
+                files_before)
+})
+
+test_that("Mac TEST rejects outside paths, sibling prefixes and escaping links", {
+  skip_if_not(identical(Sys.info()[["sysname"]], "Darwin"))
+  f <- m2_fixture()
+  sibling <- paste0(f$root, "-sibling")
+  expect_true(dir.create(sibling))
+  link <- file.path(f$root, ".pipdata-engine-state")
+  area <- dirname(f$root)
+  before <- fs::dir_ls(area, all = TRUE, recurse = TRUE)
+  files_before <- length(fs::dir_ls(area, all = TRUE, recurse = TRUE, type = "file"))
+  expect_error(m2_run(f, list(m2_node(file.path(sibling, "a.rds")))), "escapes")
+  mismatched_case <- file.path(dirname(f$root), toupper(basename(f$root)), "a.rds")
+  expect_error(m2_run(f, list(m2_node(mismatched_case))), "escapes")
+  node <- m2_node(parents = list(list(path = "../a.rds", version_id = "an-exact-pin")))
+  expect_error(m2_run(f, list(node)), "escapes")
+  broken <- file.path(f$root, "broken")
+  expect_true(file.symlink(file.path(sibling, "absent"), broken))
+  expect_error(m2_run(f, list(m2_node("broken/a.rds"))), "escapes")
+  expect_true(file.symlink(sibling, link))
+  expect_error(m2_run(f, list(m2_node())), "escapes")
+  after <- fs::dir_ls(area, all = TRUE, recurse = TRUE)
+  expect_identical(after[!after %in% c(broken, link)], before)
+  expect_length(fs::dir_ls(area, all = TRUE, recurse = TRUE, type = "file"),
+                files_before)
+  expect_false(any(file.exists(file.path(c(f$root, sibling, area), "a.rds"))))
+})
+
+test_that("Mac TEST rejects output names that differ only by case before writes", {
+  skip_if_not(identical(Sys.info()[["sysname"]], "Darwin"))
+  f <- m2_fixture()
+  area <- dirname(f$root)
+  before <- fs::dir_ls(area, all = TRUE, recurse = TRUE)
+  files_before <- length(fs::dir_ls(area, all = TRUE, recurse = TRUE, type = "file"))
+  nodes <- list(m2_node("result.rds", 1L), m2_node("Result.rds", 2L))
+  error <- tryCatch(m2_run(f, nodes), error = identity)
+  expect_s3_class(error, "pipdata_engine_recipe_error")
+  if (inherits(error, "error")) expect_match(conditionMessage(error), "differ only by case")
+  expect_identical(fs::dir_ls(area, all = TRUE, recurse = TRUE), before)
+  expect_length(fs::dir_ls(area, all = TRUE, recurse = TRUE, type = "file"),
+                files_before)
+  expect_false(any(file.exists(file.path(f$root, c("result.rds", "Result.rds")))))
+})
 
 test_that("M2 empty route and incompatible controls never invoke legacy work", {
   f <- m2_fixture()
@@ -657,6 +747,7 @@ test_that("M2 cancellation remains cancellation after cleanup fails", {
 
 test_that("M2 deterministic review resumes in a fresh process using public feedback", {
   f <- m2_fixture()
+  mac <- identical(Sys.info()[["sysname"]], "Darwin")
   node <- m2_node()
   node$calculation <- function(path, parents) {
     rlang::abort("restart fixture", class = "stamp_deterministic_failure")
@@ -671,6 +762,9 @@ test_that("M2 deterministic review resumes in a fresh process using public feedb
   saveRDS(list(root = f$root, governing = failed$governing_failure_id[[1L]],
                recipes = list(context = f$context, nodes = list(node)),
                source = source, libraries = .libPaths(), output = output), input)
+  mac_options <- if (mac) {
+    "options(pipdata.engine_test_root = input$root)"
+  } else character()
   writeLines(c(
     "args <- commandArgs(trailingOnly = TRUE)",
     "input <- readRDS(args[[1L]])",
@@ -682,6 +776,7 @@ test_that("M2 deterministic review resumes in a fresh process using public feedb
     "} else {",
     "  pkgload::load_all(input$source, helpers = FALSE, quiet = TRUE)",
     "}",
+    mac_options,
     "stamp::st_init(input$root, alias = 'restart', verbose = FALSE)",
     "stamp::st_opts(versioning = 'content', retain_versions = Inf, meta_format = 'both')",
     "options(warn = 2)",
@@ -692,7 +787,8 @@ test_that("M2 deterministic review resumes in a fresh process using public feedb
     "input$recipes$nodes[[1L]]$review <- list(outcome_id = blocked$governing_failure_id[[1L]])",
     "result <- pipdata::pd_run_pipeline(recipes = input$recipes, verbose = FALSE)",
     "saveRDS(result, input$output)"), script)
-  status <- system2(file.path(R.home("bin"), "Rscript.exe"),
+  executable <- file.path(R.home("bin"), if (mac) "Rscript" else "Rscript.exe")
+  status <- system2(executable,
     c("--vanilla", shQuote(script), shQuote(input)),
     stdout = file.path(f$root, "restart.stdout.log"),
     stderr = file.path(f$root, "restart.stderr.log"), timeout = 120)
@@ -959,6 +1055,7 @@ test_that("M2 ambient conversions and implicit operator methods cannot supply hi
 })
 
 test_that("M2 rejects a pre-existing escaping lease junction before writing", {
+  skip_if_not(.Platform$OS.type == "windows", "Requires a native Windows junction")
   f <- m2_fixture()
   outside <- m2_fixture()$root
   link <- file.path(f$root, ".pipdata-engine-state")

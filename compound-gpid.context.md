@@ -138,6 +138,12 @@ Currently tracked via `.cg-docs/plans/`:
 
 ### Contained Recipe Verification (2026-11-06)
 
+- On macOS, the private M2 TEST runner must set `pipdata.engine_test_root`
+  to the exact absolute directory after resolving symbolic links. The recipe
+  context must resolve to that same directory and match an initialized Stamp
+  alias. Recipe paths are case-sensitive and cannot resolve through a link to
+  a different path. The option has no default and does not configure release
+  storage. Windows still requires `E:`; other platforms are not enabled.
 - Hook decoding can load namespaces: the isolated preparation must prove zero
   added namespaces, restore both temporary namespace lookups, inspect source
   hooks before actual loads, and bind child home/cache/temp/library/output paths
