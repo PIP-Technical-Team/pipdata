@@ -64,7 +64,14 @@ pd_engine_outcome <- function(path, id, alias, root, max_records = 1000L) {
 
 pd_engine_run <- function(recipes, verbose = FALSE) {
   pd_engine_require_capabilities()
+  test_release <- NULL
+  if (pd_engine_names(recipes) && "test_release" %in% names(recipes)) {
+    test_release <- recipes[["test_release"]]
+    recipes[["test_release"]] <- NULL
+    if (is.null(test_release)) pd_test_release_abort("Supply a TEST release specification.")
+  }
   bundle <- pd_engine_prepare(recipes)
+  capture <- if (!is.null(test_release)) pd_prepare_test_release(bundle, test_release)
   context <- bundle$context
   feedback <- pd_engine_feedback(context$release)
   if (!length(bundle$nodes)) return(feedback)
@@ -85,8 +92,10 @@ pd_engine_run <- function(recipes, verbose = FALSE) {
   state$causes <- list()
   state$cancellation <- NULL
   state$attempted <- stats::setNames(rep(FALSE, length(bundle$paths)), bundle$paths)
-  frozen <- list(options = options(), aliases = stamp::st_alias_list(),
-    stamp = stamp::st_opts(.get = TRUE), context = pd_engine_digest(context))
+  output_alias <- if (!is.null(bundle$input_root)) bundle$alias else NULL
+  old_input_scope <- options(stamp.execution_input_root = bundle$input_root,
+                             stamp.execution_output_alias = output_alias)
+  on.exit(options(old_input_scope), add = TRUE)
   check <- function() {
     if (!is.null(state$cancellation)) stop(state$cancellation)
     if (!is.null(state$latched)) rlang::abort("Engine integrity guard is latched.")
@@ -140,6 +149,8 @@ pd_engine_run <- function(recipes, verbose = FALSE) {
     return(value)
   }
   primary <- tryCatch({
+    frozen <- list(options = options(), aliases = stamp::st_alias_list(),
+      stamp = stamp::st_opts(.get = TRUE), context = pd_engine_digest(context))
     check()
     requests <- lapply(bundle$nodes, function(node) node$request)
     plan <- stamp::st_plan_rebuild(bundle$paths, include_targets = TRUE,
@@ -185,8 +196,13 @@ pd_engine_run <- function(recipes, verbose = FALSE) {
       }
     }
     check()
+    if (!is.null(capture) && all(feedback$status %in% c("built", "unchanged", "skipped"))) {
+      pd_lease_assert(lease)
+      record <- pd_register_test_release(capture, feedback)
+      attr(feedback, "test_release") <- record
+    }
     NULL
-  }, error = identity, interrupt = identity)
+  }, error = identity, interrupt = identity, finally = options(old_input_scope))
   if (nrow(feedback)) data.table::set(feedback, j = "attempted",
     value = unname(state$attempted[feedback$path]))
   # Cleanup cannot replace cancellation or erase actual feedback/primary causes.
@@ -771,6 +787,29 @@ pd_snapshot_current <- function(snapshot) {
   return(data.table::rbindlist(rows, fill = TRUE))
 }
 
+pd_clean_receipts_match <- function(saved, observed) {
+  saved <- pd_output_receipts(saved)
+  if (!is.data.frame(observed) || !nrow(observed) ||
+      length(saved) != nrow(observed)) {
+    return(FALSE)
+  }
+  fields <- c("alias", "artifact", "path", "version_id", "content_hash")
+  if (!all(fields %in% names(observed)) || !all(vapply(saved, function(row) {
+    is.list(row) && all(fields %in% names(row))
+  }, logical(1L)))) {
+    return(FALSE)
+  }
+  saved_fields <- lapply(fields, function(field) {
+    vapply(saved, function(row) as.character(row[[field]]), character(1L),
+           USE.NAMES = FALSE)
+  })
+  current_fields <- lapply(fields, function(field) as.character(observed[[field]]))
+  old_order <- order(saved_fields[[2L]])
+  new_order <- order(current_fields[[2L]])
+  return(identical(lapply(saved_fields, `[`, old_order),
+                   lapply(current_fields, `[`, new_order)))
+}
+
 pd_snapshot_facts <- function(snapshot, manifest) {
   current <- snapshot$current
   if (!nrow(current) || inherits(manifest, "pipdata_manifest_absent")) {
@@ -818,15 +857,22 @@ pd_snapshot_facts <- function(snapshot, manifest) {
         row, "output_missing", "output", prior_record$output_hash[[1L]],
         row$output_hash[[1L]]
       )
-    } else if (!identical(
-      prior_record$output_hash[[1L]], row$output_hash[[1L]]
-    ) || !identical(
-      prior_record$output_version_id[[1L]], row$output_version_id[[1L]]
-    )) {
-      add_fact(
-        row, "output_drift", "output", prior_record$output_hash[[1L]],
-        row$output_hash[[1L]]
-      )
+    } else {
+      # The same clean receipt can have different serialized table attributes.
+      output_matches <- if (identical(row$stage[[1L]], "clean")) {
+        pd_clean_receipts_match(prior_record$output_receipts[[1L]],
+                                row$output_receipts[[1L]])
+      } else {
+        identical(prior_record$output_hash[[1L]], row$output_hash[[1L]]) &&
+          identical(prior_record$output_version_id[[1L]],
+                    row$output_version_id[[1L]])
+      }
+      if (!output_matches) {
+        add_fact(
+          row, "output_drift", "output", prior_record$output_hash[[1L]],
+          row$output_hash[[1L]]
+        )
+      }
     }
 
     prior_inputs <- manifest$inputs[
@@ -1087,7 +1133,8 @@ pd_prepare_execution <- function(inv, master, context = pd_dependency_context(),
       force_surveys = force_surveys,
       verbose = verbose,
       measures = measures,
-      metadata_measures = metadata_measures
+      metadata_measures = metadata_measures,
+      check_removed_surveys = check_removed_surveys
     ),
     error = function(cnd) {
       try(pd_lease_release(lease), silent = TRUE)
@@ -1138,7 +1185,8 @@ pd_prepare_execution_locked <- function(
   verbose = FALSE,
   measures = c("pfw", "cpi", "ppp", "pop", "gdp", "pce"),
   metadata_measures = c("cpi", "ppp", "pop"),
-  strict_bootstrap_selectors = FALSE
+  strict_bootstrap_selectors = FALSE,
+  check_removed_surveys = TRUE
 ) {
   prepared <- pd_prepare_dependency_facts(
     inv = inv,
@@ -1147,7 +1195,7 @@ pd_prepare_execution_locked <- function(
     measures = measures,
     metadata_measures = metadata_measures,
     verbose = verbose,
-    check_removed_surveys = TRUE
+    check_removed_surveys = check_removed_surveys
   )
   snapshot <- prepared$snapshot
   plan <- pd_dependency_plan(

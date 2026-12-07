@@ -41,6 +41,57 @@ test_that("component ordering is deterministic", {
   expect_identical(x$summary$hash, y$summary$hash)
 })
 
+test_that("bounded mean runs the numeric methods recorded in its proof", {
+  skip_if_not_installed("pipster")
+  skip_if_not("pipmd_mean" %in% getNamespaceExports("pipster"))
+  adapter <- pd_mean_adapter()
+  resolver <- get("::", environment(adapter$calculation), inherits = FALSE)
+  for (name in c("fmean", "fsum")) {
+    method <- utils::getS3method(name, "default", envir = asNamespace("collapse"))
+    selected <- eval(call("resolve", quote(collapse), as.name(name)),
+                     envir = list(resolve = resolver))
+    expect_identical(selected, method)
+    expect_identical(adapter$components[[paste0("collapse::", name)]],
+                     pd_canonical_function(method))
+  }
+  expect_identical(adapter$calculation(c(2, 8), c(1, 2)), list(mean = 6))
+  expect_identical(adapter$calculation(2^1020 * c(7, -3), c(3, 7)), list(mean = 0))
+})
+
+test_that("mean recipe uses the selected PPP year and saved final weights", {
+  skip_if_not_installed("pipster")
+  skip_if_not("pipmd_mean" %in% getNamespaceExports("pipster"))
+  adjustment <- list(path = "adjusted.rds", constants = list(
+    selections = c("ppp_2017_01_01", "ppp_2021_01_01")
+  ))
+  plan_calls <- 0L
+  testthat::local_mocked_bindings(
+    st_plan_rebuild = function(...) plan_calls <<- plan_calls + 1L,
+    .package = "stamp"
+  )
+  expect_error({
+    node <- pd_engine_mean_recipe("mean.rds", adjustment, "2022")
+    stamp::st_plan_rebuild(targets = node$path)
+  }, "does not select welfare_2022")
+  expect_identical(plan_calls, 0L)
+  node <- pd_engine_mean_recipe("mean.rds", adjustment, "2021")
+  adjusted <- list(welfare_2017 = c(20, 40), welfare_2021 = c(2, 8),
+                   weight = c(3, 1), original_weight = c(1, 2))
+  pin <- list(path = as.character(fs::path_abs("adjusted.rds")),
+              version_id = "synthetic-exact-adjustment")
+  testthat::local_mocked_bindings(
+    st_load_version = function(path, version_id, verbose = TRUE, ..., alias = NULL) {
+      stopifnot(identical(path, pin$path), identical(version_id, pin$version_id))
+      return(adjusted)
+    },
+    .package = "stamp"
+  )
+  proof <- pd_engine_proof(node$calculation, node$helpers, node$constants)
+  proof$access$parents <- list(pin)
+  expect_identical(proof$calculation("mean.rds", list(pin)),
+                   list(x = list(mean = 3.5)))
+})
+
 test_that("curated fingerprint closure passes codetools audit", {
   expect_identical(pd_fingerprint_audit(), character())
   fingerprints <- pd_code_fingerprints()
@@ -121,6 +172,8 @@ test_that("external deflation mutation invalidates only deflate", {
 test_that("recode component change has exclusive recode reason ownership", {
   context <- list(scope_id = "scope")
   manifest <- pd_empty_manifest(context)
+  receipt <- list(alias = "pip", artifact = "p1", path = "p1.qs2",
+                  version_id = "v1", content_hash = "h1")
   inputs <- pd_build_input_rows(
     "clean", "survey",
     data.table::data.table(
@@ -133,7 +186,7 @@ test_that("recode component change has exclusive recode reason ownership", {
     stage = "clean", entity_id = "survey", output_version_id = "out-v1",
     output_hash = "out-h1", input_hash = inputs[
       name == "canonical", content_hash
-    ], code_hash = "old-summary", output_receipts = list(list())
+    ], code_hash = "old-summary", output_receipts = list(list(receipt))
   )
   manifest$fingerprints <- data.table::data.table(
     stage = "clean", component = c("recode_spec.yml", "clean_fn"),
@@ -146,7 +199,8 @@ test_that("recode component change has exclusive recode reason ownership", {
       output_hash = "out-h1", input_hash = inputs[
         name == "canonical", content_hash
       ], legacy_input_hash = "legacy", code_hash = "new-summary",
-      input_rows = list(inputs)
+      input_rows = list(inputs),
+      output_receipts = list(data.table::as.data.table(receipt))
     ),
     fingerprints = list(
       summary = data.table::data.table(stage = "clean", hash = "new-summary"),
@@ -165,6 +219,8 @@ test_that("recode component change has exclusive recode reason ownership", {
 test_that("non-recode component and legacy summary own stage-code reasons", {
   context <- list(scope_id = "scope")
   manifest <- pd_empty_manifest(context)
+  receipt <- list(alias = "pip", artifact = "p1", path = "p1.qs2",
+                  version_id = "v1", content_hash = "h1")
   inputs <- pd_build_input_rows(
     "clean", "survey",
     data.table::data.table(
@@ -177,7 +233,7 @@ test_that("non-recode component and legacy summary own stage-code reasons", {
     stage = "clean", entity_id = "survey", output_version_id = "out-v1",
     output_hash = "out-h1", input_hash = inputs[
       name == "canonical", content_hash
-    ], code_hash = "old-summary", output_receipts = list(list())
+    ], code_hash = "old-summary", output_receipts = list(list(receipt))
   )
   current <- data.table::data.table(
     stage = "clean", entity_id = "survey", survey_id = "survey",
@@ -185,7 +241,8 @@ test_that("non-recode component and legacy summary own stage-code reasons", {
     output_hash = "out-h1", input_hash = inputs[
       name == "canonical", content_hash
     ], legacy_input_hash = "legacy", code_hash = "new-summary",
-    input_rows = list(inputs)
+    input_rows = list(inputs),
+    output_receipts = list(data.table::as.data.table(receipt))
   )
   snapshot <- list(
     current = current,

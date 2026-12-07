@@ -41,6 +41,42 @@ test_that("offline recovery requires demonstrated same-host owner death", {
   expect_false(fs::dir_exists(lease$path))
 })
 
+test_that("macOS lease recovery cannot infer owner death from a failed probe", {
+  skip_if_not(identical(Sys.info()[["sysname"]], "Darwin"))
+  probe <- pd_pid_alive
+  probe_env <- new.env(parent = environment(probe))
+  environment(probe) <- probe_env
+  calls <- 0L
+  probe_env$system2 <- function(...) {
+    calls <<- calls + 1L
+    output
+  }
+
+  for (output in list(
+    structure("kill: 123: Operation not permitted", status = 1L),
+    structure(character(), status = 1L),
+    structure("kill: 124: No such process", status = 1L)
+  )) {
+    expect_error(probe(123L), class = "pipdata_manifest_recovery_owner_unknown")
+  }
+  expect_identical(calls, 3L)
+  expect_error(probe(NA_integer_),
+               class = "pipdata_manifest_recovery_owner_unknown")
+  expect_error(probe(structure(123L, class = "probe_pid")),
+               class = "pipdata_manifest_recovery_owner_unknown")
+  expect_identical(calls, 3L)
+
+  root <- withr::local_tempdir()
+  context <- list(scope_id = "scope")
+  lease <- pd_lease_acquire(context, root)
+  withr::defer(pd_lease_release(lease))
+  probe_env$system2 <- function(...) stop("probe failed")
+  local_mocked_bindings(pd_pid_alive = probe)
+  expect_error(pd_lease_recover_offline(context, root, TRUE),
+               class = "pipdata_manifest_recovery_owner_unknown")
+  expect_no_error(pd_lease_assert(lease))
+})
+
 test_that("supported API cannot take over a live lease", {
   root <- withr::local_tempdir()
   context <- list(scope_id = "scope")
@@ -91,6 +127,14 @@ test_that("manifest validates named canonical composites and legacy rows", {
   ]
 
   expect_no_error(pd_validate_manifest(manifest))
+
+  receipt <- manifest$records$output_receipts[[1L]][[1L]]
+  named <- manifest
+  named$records <- data.table::copy(manifest$records)
+  named$records$output_receipts <- list(list(PIP_ID = receipt))
+  expect_no_error(pd_validate_manifest(named))
+  expect_identical(pd_committed_output_receipt(named, "clean", "survey", "PIP_ID"),
+                   receipt)
 
   corrupt <- data.table::copy(manifest$inputs)
   corrupt[name == "canonical", content_hash := "wrong"]
@@ -150,10 +194,12 @@ test_that("manifest records and canonical inputs are bidirectionally exact", {
 test_that("legacy canonical-only comparison is current or exactly legacy changed", {
   context <- list(scope_id = "scope")
   manifest <- pd_empty_manifest(context)
+  receipt <- list(alias = "pip", artifact = "p1", path = "p1.qs2",
+                  version_id = "v1", content_hash = "h1")
   manifest$records <- data.table::data.table(
     stage = "clean", entity_id = "survey", output_version_id = "out-v1",
     output_hash = "out-h1", input_hash = "legacy-hash", code_hash = "code",
-    output_receipts = list(list())
+    output_receipts = list(list(receipt))
   )
   manifest$inputs <- data.table::data.table(
     stage = "clean", entity_id = "survey", name = "canonical",
@@ -173,7 +219,8 @@ test_that("legacy canonical-only comparison is current or exactly legacy changed
       name == "canonical", content_hash
     ], legacy_input_hash = "legacy-hash",
     legacy_input_version = "legacy-version", code_hash = "code",
-    input_rows = list(current_inputs)
+    input_rows = list(current_inputs),
+    output_receipts = list(data.table::as.data.table(receipt))
   )
   snapshot <- list(
     current = current,

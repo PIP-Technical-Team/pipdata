@@ -17,10 +17,11 @@ inv_dlw_load <- function(inv) {
   # computations   ---------
   #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-  # Load survey files
+  # Match the storage ID used by DLW validation, not the inventory display ID.
 
   dt <- pipload::load_dlw_data(
-    id_name = inv$survey_id, version = inv$latest_version_id, verbose = FALSE
+    id_name = tolower(inv$survey_id), version = inv$latest_version_id,
+    verbose = FALSE
   )
 
   # Add data from inventory to attributes of data table and add pip class

@@ -332,11 +332,12 @@ test_that("report parity uses real fact preparation with exact metadata", {
     stage = stages, entity_id = entities,
     survey_id = inv$survey_id,
     pip_id = c(NA_character_, master$pip_id, master$pip_id),
-    output_version_id = c("clean-set-v1", "meta-v1", "deflate-v1"),
-    output_hash = c("clean-set-h1", "meta-h1", "deflate-h1"),
+    output_version_id = c("catalog-set-v1", "meta-v1", "deflate-v1"),
+    output_hash = c("catalog-set-h1", "meta-h1", "deflate-h1"),
     input_hash = input_hashes, legacy_input_hash = input_hashes,
     legacy_input_version = input_versions,
     code_hash = c("clean-code", "metadata-code", "deflate-code"),
+    output_receipts = lapply(receipts, data.table::rbindlist),
     input_rows = split(inputs, seq_len(nrow(inputs)))
   )
   fingerprints <- list(
@@ -394,4 +395,13 @@ test_that("report parity uses real fact preparation with exact metadata", {
     report_plan$snapshot$snapshot_identity,
     execution$plan$snapshot$snapshot_identity
   )
+
+  changed <- data.table::copy(current)
+  changed_receipt <- data.table::copy(changed$output_receipts[[1L]])
+  data.table::set(changed_receipt, j = "path", value = "other.qs2")
+  changed$output_receipts[[1L]] <- changed_receipt
+  facts <- pd_snapshot_facts(list(current = changed,
+                                  fingerprints = fingerprints), manifest)
+  expect_identical(facts$reason, "output_drift")
+  expect_identical(facts$stage, "clean")
 })

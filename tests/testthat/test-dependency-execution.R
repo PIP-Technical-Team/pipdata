@@ -560,10 +560,12 @@ test_that("locked execution prepares once under the supplied lease", {
 test_that("partial manifests make every unrecorded node actionable", {
   context <- list(scope_id = "scope")
   manifest <- pd_empty_manifest(context)
+  receipt <- list(alias = "pip", artifact = "p1", path = "p1.qs2",
+                  version_id = "v1", content_hash = "h1")
   manifest$records <- data.table::data.table(
     stage = "clean", entity_id = "s1", output_version_id = "clean-v1",
     output_hash = "clean-h1", input_hash = "clean-input",
-    code_hash = "clean-code", output_receipts = list(list())
+    code_hash = "clean-code", output_receipts = list(list(receipt))
   )
   manifest$inputs <- data.table::data.table(
     stage = "clean", entity_id = "s1", name = "canonical",
@@ -580,6 +582,7 @@ test_that("partial manifests make every unrecorded node actionable", {
       "clean-input", "metadata-input", "deflate-input"
     ),
     code_hash = c("clean-code", "metadata-code", "deflate-code"),
+    output_receipts = list(data.table::as.data.table(receipt), NULL, NULL),
     input_rows = list(
       manifest$inputs,
       data.table::data.table(),

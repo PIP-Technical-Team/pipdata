@@ -211,16 +211,9 @@ pd_validate_manifest <- function(x, context = NULL) {
   }
   if (nrow(x$records)) {
     valid_receipts <- vapply(seq_len(nrow(x$records)), function(i) {
-      receipts <- x$records$output_receipts[[i]]
-      while (is.list(receipts) && length(receipts) == 1L &&
-             is.list(receipts[[1L]]) && is.null(names(receipts[[1L]]))) {
-        receipts <- receipts[[1L]]
-      }
+      receipts <- pd_output_receipts(x$records$output_receipts[[i]])
       receipt_fields <- c("alias", "artifact", "path", "version_id",
                           "content_hash")
-      if (is.list(receipts) && all(receipt_fields %in% names(receipts))) {
-        receipts <- list(receipts)
-      }
       expected_n <- if (x$records$stage[[i]] == "clean") 1L else 1L
       is.list(receipts) && length(receipts) >= expected_n &&
         all(vapply(receipts, function(receipt) {

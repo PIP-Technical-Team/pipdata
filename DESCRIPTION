@@ -36,7 +36,8 @@ Suggests:
     pkgload,
     testthat (>= 3.0.0),
     withr,
-    codetools
+    codetools,
+    pipster
 Config/testthat/edition: 3
 Depends: 
     R (>= 4.4)

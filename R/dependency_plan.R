@@ -401,6 +401,23 @@ pd_engine_prepare <- function(recipes) {
   } else {
     fail("This TEST engine supports only Windows and macOS.")
   }
+  input_root <- getOption("pipdata.engine_test_input_root")
+  if (!is.null(input_root)) {
+    if (!pd_engine_string(input_root) || !fs::is_absolute_path(input_root) ||
+        !fs::dir_exists(input_root)) {
+      fail("Invalid explicit recipe TEST input root.")
+    }
+    physical_root <- as.character(fs::path_real(input_root))
+    if (windows) {
+      physical_root <- tolower(physical_root)
+      input_root <- tolower(input_root)
+    }
+    if (!identical(input_root, physical_root) || identical(input_root, root) ||
+        input_root %in% c("/", "e:/") ||
+        !startsWith(paste0(root, "/"), paste0(input_root, "/"))) {
+      fail("Recipe TEST input root must be a canonical ancestor of the output root.")
+    }
+  }
   aliases <- stamp::st_alias_list()
   matching <- if (windows) {
     aliases$alias[tolower(aliases$root) == root]
@@ -439,7 +456,17 @@ pd_engine_prepare <- function(recipes) {
             "select", "pick", "choose", "0") || grepl("^[+-][0-9]+$", pin))) {
         fail("Parents require exact character pins, not selectors.")
       }
-      list(path = pd_engine_path(parent$path, root), version_id = pin)
+      parent_root <- root
+      if (!is.null(input_root) && pd_engine_string(parent$path) &&
+          fs::is_absolute_path(parent$path)) {
+        logical_path <- as.character(fs::path_norm(parent$path))
+        if (windows) logical_path <- tolower(logical_path)
+        if (!startsWith(logical_path, paste0(root, "/"))) {
+          if (is.null(pin)) fail("External TEST inputs require an exact version.")
+          parent_root <- input_root
+        }
+      }
+      list(path = pd_engine_path(parent$path, parent_root), version_id = pin)
     })
     proof <- pd_engine_proof(node$calculation, node$helpers, node$constants)
     request <- list(schema = 1L, path = path, root = !length(parents),
@@ -469,5 +496,6 @@ pd_engine_prepare <- function(recipes) {
                   canonical_root = root)
   context$scope_id <- pd_engine_digest(context)
   context$proof_digest <- pd_engine_digest(lapply(prepared, function(x) x$request))
-  return(list(context = context, nodes = prepared, paths = paths, alias = alias))
+  return(list(context = context, nodes = prepared, paths = paths, alias = alias,
+              input_root = input_root))
 }

@@ -376,6 +376,25 @@ test_that("clean receipt-set canonicalization is symmetric and order stable", {
   )
 })
 
+test_that("clean planning compares complete receipt values across representations", {
+  saved <- list(list(alias = "pip", artifact = "P1", path = "p1.qs2",
+                     version_id = "v1", content_hash = "h1"),
+                list(alias = "pip", artifact = "P2", path = "p2.qs2",
+                     version_id = "v2", content_hash = "h2"))
+  observed <- data.table::rbindlist(rev(saved))
+  data.table::setindex(observed, alias)
+  expect_true(pd_clean_receipts_match(list(saved), observed))
+  expect_true(pd_clean_receipts_match(stats::setNames(saved, c("P1", "P2")),
+                                      observed))
+
+  for (field in names(saved[[1L]])) {
+    changed <- data.table::copy(observed)
+    data.table::set(changed, i = 1L, j = field, value = "changed")
+    expect_false(pd_clean_receipts_match(saved, changed), info = field)
+  }
+  expect_false(pd_clean_receipts_match(saved, observed[1L]))
+})
+
 test_that("checkpoint publishes finalized named rows and advances one stage", {
   fixture <- checkpoint_fixture(withr::local_tempdir())
   withr::defer(pd_lease_release(fixture$lease))

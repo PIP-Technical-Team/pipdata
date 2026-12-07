@@ -454,6 +454,35 @@ test_that("Mac TEST rejects outside paths, sibling prefixes and escaping links",
   expect_false(any(file.exists(file.path(c(f$root, sibling, area), "a.rds"))))
 })
 
+test_that("Mac TEST can admit a sibling exact input without widening outputs", {
+  skip_if_not(identical(Sys.info()[["sysname"]], "Darwin"))
+  output <- m2_fixture()
+  input <- m2_fixture()
+  withr::local_options(list(pipdata.engine_test_root = output$root,
+                            pipdata.engine_test_input_root = NULL))
+  # Preparation must not consult the catalog. Stamp checks the pin at execution.
+  node <- m2_node(parents = list(list(path = file.path(input$root, "input.rds"),
+                                     version_id = "exact-synthetic-id")))
+  request <- list(context = output$context, nodes = list(node))
+  expect_error(pd_engine_prepare(request), "escapes")
+
+  options(pipdata.engine_test_input_root = dirname(output$root))
+  prepared <- pd_engine_prepare(request)
+  expect_identical(prepared$nodes[[1L]]$request$parents, node$parents)
+  expect_identical(prepared$context$canonical_root, output$root)
+  malformed <- request
+  malformed$nodes[[1L]]$parents[[1L]]["version_id"] <- list(NULL)
+  expect_error(pd_engine_prepare(malformed), "exact")
+  misplaced <- request
+  misplaced$nodes[[1L]]$path <- file.path(input$root, "output.rds")
+  expect_error(pd_engine_prepare(misplaced), "escapes")
+  expect_false(file.exists(misplaced$nodes[[1L]]$path))
+  options(pipdata.engine_test_input_root = input$root)
+  expect_error(pd_engine_prepare(request), "canonical ancestor")
+  options(pipdata.engine_test_input_root = output$root)
+  expect_error(pd_engine_prepare(request), "canonical ancestor")
+})
+
 test_that("Mac TEST rejects output names that differ only by case before writes", {
   skip_if_not(identical(Sys.info()[["sysname"]], "Darwin"))
   f <- m2_fixture()
@@ -468,6 +497,63 @@ test_that("Mac TEST rejects output names that differ only by case before writes"
   expect_length(fs::dir_ls(area, all = TRUE, recurse = TRUE, type = "file"),
                 files_before)
   expect_false(any(file.exists(file.path(f$root, c("result.rds", "Result.rds")))))
+})
+
+test_that("Mac TEST restores the Stamp input root before reporting an error", {
+  skip_if_not(identical(Sys.info()[["sysname"]], "Darwin"))
+  fixture <- m2_fixture()
+  prior <- "prior-input-scope"
+  prior_alias <- "prior-output-alias"
+  root <- dirname(fixture$root)
+  withr::local_options(list(pipdata.engine_test_input_root = root,
+                            stamp.execution_input_root = prior,
+                            stamp.execution_output_alias = prior_alias))
+  observed <- character()
+  testthat::local_mocked_bindings(
+    st_plan_rebuild = function(targets, include_targets, requests) {
+      observed <<- c(observed, getOption("stamp.execution_input_root"),
+                     getOption("stamp.execution_output_alias"))
+      stop("synthetic planning error")
+    }, .package = "stamp"
+  )
+  expect_error(withCallingHandlers(
+    m2_run(fixture, list(m2_node())),
+    error = function(e) {
+      observed <<- c(observed, getOption("stamp.execution_input_root"),
+                     getOption("stamp.execution_output_alias"))
+    }
+  ), "synthetic planning error")
+  expect_identical(observed, c(root, fixture$alias, prior, prior_alias))
+  expect_identical(getOption("stamp.execution_input_root"), prior)
+  expect_identical(getOption("stamp.execution_output_alias"), prior_alias)
+})
+
+test_that("Mac TEST scoped reads keep the owner and requested older pin", {
+  skip_if_not(identical(Sys.info()[["sysname"]], "Darwin"))
+  output <- m2_fixture()
+  input <- m2_fixture()
+  old <- m2_run(input, list(m2_node("input.rds", 3L)))
+  newer <- m2_run(input, list(m2_node("input.rds", 9L)))
+  expect_identical(newer$status, "built")
+  expect_false(identical(old$version_id, newer$version_id))
+  withr::local_options(list(pipdata.engine_test_root = output$root,
+                            pipdata.engine_test_input_root = dirname(output$root)))
+  node <- m2_node(parents = list(list(path = old$path, version_id = old$version_id)))
+  node$calculation <- function(path, parents) list(x = pipload::pip_read(
+    parents[[1L]]$path, format = "rds", version = parents[[1L]]$version_id))
+  built <- m2_run(output, list(node))
+  expect_identical(built$status, "built")
+  expect_identical(pipload::pip_read(built$path, "rds", built$version_id,
+                                    output$alias, FALSE), 3L)
+  node$path <- "wrong-owner.rds"
+  node$constants <- list(wrong_alias = output$alias)
+  node$calculation <- function(path, parents) list(x = pipload::pip_read(
+    parents[[1L]]$path, format = "rds", version = parents[[1L]]$version_id,
+    alias = wrong_alias))
+  rejected <- m2_run(output, list(node))
+  expect_identical(rejected$status, "failed")
+  expect_match(rejected$message, "differs from the verified owner")
+  expect_length(stamp::st_versions(rejected$path, alias = output$alias)$version_id, 0L)
 })
 
 test_that("M2 empty route and incompatible controls never invoke legacy work", {

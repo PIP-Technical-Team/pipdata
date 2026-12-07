@@ -41,13 +41,21 @@ batch size.}
 \item{checkpoint_seconds}{\code{Inf} or a positive numeric checkpoint interval in
 seconds.}
 
-\item{recipes}{Optional opt-in M2 envelope with exactly \code{context} and \code{nodes}.
+\item{recipes}{Optional opt-in M2 envelope with \code{context} and \code{nodes}.
 \code{context} supplies nonempty \code{release}, \code{identity = "TEST"}, and an existing
-absolute E-drive \code{root} already initialized in stamp. \code{nodes} is an unnamed
+absolute TEST \code{root} already initialized in stamp (on \code{E:} on Windows or
+explicitly approved by \code{pipdata.engine_test_root} on macOS). \code{nodes} is an unnamed
 list, including an empty list. Each node requires \code{path}, \code{parents},
 \code{calculation}, \code{helpers}, \code{constants}, \code{semantic_schema}, \code{semantic}, and
 lowercase \code{format} (\code{rds}, \code{qs2}, or \code{fst}); only \code{audit} and \code{review} are
-optional. See the M2 section below. \code{NULL} preserves the legacy route.}
+optional. See the M2 section below. \code{NULL} preserves the legacy route.
+Optional \code{test_release} supplies named exact \code{inputs} and names every recipe
+output in \code{outputs} (named absolute paths). Each input specifies \code{path},
+\code{alias}, \code{version_id}, and optional \code{parents} (declared names of other
+saved inputs). Stamp receipts verify the output links; capture does not
+infer or verify the upstream input links supplied by the caller.
+The context must name an unused full TEST release ID and the configured
+\code{pipload.test_release_root} must match the recipe TEST input root.}
 }
 \value{
 A visible \code{pipdata_pipeline_result}. This differs intentionally from
@@ -56,6 +64,8 @@ With \code{recipes}, a data.table of stamp feedback instead: \code{release_id}, 
 \code{preview_decision}, \code{status}, \code{reason}, \code{version_id}, \code{request_id},
 \code{receipt_id}, \code{outcome_id}, \code{failure_class}, \code{governing_failure_id},
 \code{message}, and actual \code{attempted}. Unavailable proof IDs are \code{NA_character_}.
+A completed named TEST build also returns its saved record as the
+\code{test_release} attribute. A failed build does not register the name.
 }
 \description{
 Runs the durable \code{clean}, \code{metadata}, and \code{deflate} stages in topological
@@ -107,6 +117,11 @@ including multiple roots and intermediate nodes. Parents are unnamed lists
 of exactly \code{path} and \code{version_id}; pins must be explicit nonempty character
 IDs, never numeric or mutable selectors. \code{NULL} is allowed only for a selected
 upstream recipe and is resolved by stamp during this call. Cycles are rejected.
+For isolated TEST runs, \code{pipdata.engine_test_input_root} can explicitly name
+the canonical common folder for the output root and separate registered input
+folders. Such inputs require an absolute artifact path and exact retained
+version with byte-checksum proof. The option does not widen output paths.
+Keep all referenced input versions in these TEST stores.
 
 Calculations have exactly \verb{(path, parents)} formals and return exactly one
 named \code{x} (including \code{NULL} when supported), optionally \code{metadata}, \code{format},
@@ -134,7 +149,7 @@ The read/base/closure policy code is also SHA-256 bound into request proof.
 Recursive guarded operations also reject classed elements nested in lists,
 so registered methods cannot silently supply undeclared value dependencies.
 
-The one package-owned exception is private \code{pd_deflate_microdata(data,
+The bounded adjustment adapter is private \code{pd_deflate_microdata(data,
 metadata, pfw, selections)}. It admits one nonempty microdata survey and one
 exact PFW identity, strips the table class before operating on admitted
 columns, and calls a frozen copy of \code{wbpip::deflate_welfare_mean}.
@@ -154,6 +169,13 @@ The adapter body, admission/selection/domain/population helpers, registry,
 frozen arithmetic body and fixed namespace boundary enter request proof.
 Callers cannot replace the reserved adapter with a helper or constant. This
 does not admit general data.table/S3 dispatch or change public legacy behavior.
+
+The bounded mean adapter calls the reviewed \code{pipster::pipmd_mean()} on one
+explicit \code{welfare_YEAR} column and the final weights. Its recipe uses the
+exact adjusted version resolved by stamp from a selected same-alias parent.
+Only recipes using this adapter require \code{pipster}. The mean implementation
+and its fixed calculation dependencies enter request proof; this does not
+allow recipes to call arbitrary package functions.
 
 The route checks consumed public producer exports and explicit arguments
 before recipe preparation, lease acquisition or rebuild; version labels alone

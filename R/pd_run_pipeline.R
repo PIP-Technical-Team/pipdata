@@ -292,13 +292,21 @@ pd_final_retained_manifest <- function(execution) {
 #'   batch size.
 #' @param checkpoint_seconds `Inf` or a positive numeric checkpoint interval in
 #'   seconds.
-#' @param recipes Optional opt-in M2 envelope with exactly `context` and `nodes`.
+#' @param recipes Optional opt-in M2 envelope with `context` and `nodes`.
 #'   `context` supplies nonempty `release`, `identity = "TEST"`, and an existing
-#'   absolute E-drive `root` already initialized in stamp. `nodes` is an unnamed
+#'   absolute TEST `root` already initialized in stamp (on `E:` on Windows or
+#'   explicitly approved by `pipdata.engine_test_root` on macOS). `nodes` is an unnamed
 #'   list, including an empty list. Each node requires `path`, `parents`,
 #'   `calculation`, `helpers`, `constants`, `semantic_schema`, `semantic`, and
 #'   lowercase `format` (`rds`, `qs2`, or `fst`); only `audit` and `review` are
 #'   optional. See the M2 section below. `NULL` preserves the legacy route.
+#'   Optional `test_release` supplies named exact `inputs` and names every recipe
+#'   output in `outputs` (named absolute paths). Each input specifies `path`,
+#'   `alias`, `version_id`, and optional `parents` (declared names of other
+#'   saved inputs). Stamp receipts verify the output links; capture does not
+#'   infer or verify the upstream input links supplied by the caller.
+#'   The context must name an unused full TEST release ID and the configured
+#'   `pipload.test_release_root` must match the recipe TEST input root.
 #'
 #' @return A visible `pipdata_pipeline_result`. This differs intentionally from
 #'   the legacy stage wrappers, which continue to return master inventories.
@@ -306,6 +314,8 @@ pd_final_retained_manifest <- function(execution) {
 #'   `preview_decision`, `status`, `reason`, `version_id`, `request_id`,
 #'   `receipt_id`, `outcome_id`, `failure_class`, `governing_failure_id`,
 #'   `message`, and actual `attempted`. Unavailable proof IDs are `NA_character_`.
+#'   A completed named TEST build also returns its saved record as the
+#'   `test_release` attribute. A failed build does not register the name.
 #'
 #' @details
 #' The following staged-pipeline description applies when `recipes = NULL`.
@@ -351,6 +361,11 @@ pd_final_retained_manifest <- function(execution) {
 #' of exactly `path` and `version_id`; pins must be explicit nonempty character
 #' IDs, never numeric or mutable selectors. `NULL` is allowed only for a selected
 #' upstream recipe and is resolved by stamp during this call. Cycles are rejected.
+#' For isolated TEST runs, `pipdata.engine_test_input_root` can explicitly name
+#' the canonical common folder for the output root and separate registered input
+#' folders. Such inputs require an absolute artifact path and exact retained
+#' version with byte-checksum proof. The option does not widen output paths.
+#' Keep all referenced input versions in these TEST stores.
 #'
 #' Calculations have exactly `(path, parents)` formals and return exactly one
 #' named `x` (including `NULL` when supported), optionally `metadata`, `format`,
@@ -378,7 +393,7 @@ pd_final_retained_manifest <- function(execution) {
 #' Recursive guarded operations also reject classed elements nested in lists,
 #' so registered methods cannot silently supply undeclared value dependencies.
 #'
-#' The one package-owned exception is private `pd_deflate_microdata(data,
+#' The bounded adjustment adapter is private `pd_deflate_microdata(data,
 #' metadata, pfw, selections)`. It admits one nonempty microdata survey and one
 #' exact PFW identity, strips the table class before operating on admitted
 #' columns, and calls a frozen copy of `wbpip::deflate_welfare_mean`.
@@ -398,6 +413,13 @@ pd_final_retained_manifest <- function(execution) {
 #' frozen arithmetic body and fixed namespace boundary enter request proof.
 #' Callers cannot replace the reserved adapter with a helper or constant. This
 #' does not admit general data.table/S3 dispatch or change public legacy behavior.
+#'
+#' The bounded mean adapter calls the reviewed `pipster::pipmd_mean()` on one
+#' explicit `welfare_YEAR` column and the final weights. Its recipe uses the
+#' exact adjusted version resolved by stamp from a selected same-alias parent.
+#' Only recipes using this adapter require `pipster`. The mean implementation
+#' and its fixed calculation dependencies enter request proof; this does not
+#' allow recipes to call arbitrary package functions.
 #'
 #' The route checks consumed public producer exports and explicit arguments
 #' before recipe preparation, lease acquisition or rebuild; version labels alone

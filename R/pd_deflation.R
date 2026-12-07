@@ -210,6 +210,61 @@ pd_deflate_microdata <- function(data, metadata, pfw, selections) {
     final_weight_rule = population$rule, final_weight = population$weight)))
 }
 
+pd_engine_deflation_recipe <- function(path, clean, metadata, pfw, selections) {
+  parents <- unname(lapply(list(clean, metadata, pfw), function(record) {
+    if (!is.list(record) || !pd_engine_string(record$path) ||
+        !pd_engine_string(record$version_id)) {
+      rlang::abort("Price adjustment requires exact clean, metadata and PFW pins.")
+    }
+    return(list(path = record$path, version_id = record$version_id))
+  }))
+  calculation <- function(path, parents) {
+    data <- pipload::pip_read(clean_path, format = "qs2",
+      version = clean_version, verbose = FALSE)
+    metadata <- pipload::pip_read(metadata_path, format = "qs2",
+      version = metadata_version, verbose = FALSE)
+    pfw <- pipload::pip_read(pfw_path, format = "qs2",
+      version = pfw_version, verbose = FALSE)
+    pd_deflate_microdata(data, metadata, pfw, selections)
+  }
+  constants <- list(
+    clean_path = clean$path, clean_version = clean$version_id,
+    metadata_path = metadata$path, metadata_version = metadata$version_id,
+    pfw_path = pfw$path, pfw_version = pfw$version_id, selections = selections
+  )
+  return(list(path = path, parents = parents, calculation = calculation,
+              helpers = list(), constants = constants, semantic_schema = NULL,
+              semantic = list(), format = "rds"))
+}
+
+pd_engine_mean_recipe <- function(path, adjustment, year) {
+  if (!pd_engine_string(year) || !grepl("^[0-9]{4}$", year)) {
+    rlang::abort("Mean requires one explicit four-digit PPP year.")
+  }
+  selections <- adjustment$constants$selections
+  if (!is.character(selections) || !any(grepl(
+    paste0("^ppp_", year, "_[0-9]{2}_[0-9]{2}$"), selections
+  ))) {
+    rlang::abort(paste0("Paired adjustment does not select welfare_", year, "."))
+  }
+  calculation <- function(path, parents) {
+    parent <- parents[[1L]]
+    adjusted <- unclass(stamp::st_load_version(parent$path, parent$version_id,
+                                              verbose = FALSE))
+    list(x = pd_mean_microdata(adjusted[[welfare_column]], adjusted[["weight"]]))
+  }
+  return(list(
+    path = path,
+    parents = list(list(path = adjustment$path, version_id = NULL)),
+    calculation = calculation,
+    helpers = list(),
+    constants = list(welfare_column = paste0("welfare_", year)),
+    semantic_schema = NULL,
+    semantic = list(),
+    format = "rds"
+  ))
+}
+
 #' Validate a single cleaned survey for deflation
 #'
 #' @param dt A cleaned survey `data.table` with class `pipmd` or `pipgd`.

@@ -245,6 +245,78 @@ pd_deflation_adapter <- function() {
               components = components))
 }
 
+pd_mean_namespace <- function(dependencies) {
+  function(pkg, name) {
+    key <- paste0(as.character(substitute(pkg)), "::",
+                  as.character(substitute(name)))
+    dependency <- dependencies[[key]]
+    if (is.null(dependency)) stop("Unsupported bounded mean dependency.")
+    return(dependency)
+  }
+}
+
+pd_mean_adapter <- function() {
+  calculation <- tryCatch(pipster::pipmd_mean, error = function(e) NULL)
+  if (!is.function(calculation) || is.primitive(calculation) ||
+      !identical(as.list(formals(calculation)), alist(welfare = , weight = ))) {
+    rlang::abort(
+      "Mean recipes require a reviewed pipster::pipmd_mean(welfare, weight).",
+      class = "pipdata_engine_dependency_error"
+    )
+  }
+  collapse_namespace <- asNamespace("collapse")
+  dependencies <- list(
+    "cli::cli_abort" = cli::cli_abort,
+    "collapse::fmean" = utils::getS3method("fmean", "default", envir = collapse_namespace),
+    "collapse::fsum" = utils::getS3method("fsum", "default", envir = collapse_namespace)
+  )
+  allowed <- c("{", "(", "if", "return", "<-", "$", "!", "||", "!=", "<",
+               "<=", "-", "^", "+", "/", "*", "is.numeric", "is.object",
+               "is.null", "dim", "all", "is.finite", "length", "sum", "any",
+               "as.numeric", "ceiling", "log2", "max", "abs", "min", "list")
+  qualified <- list(quote(cli::cli_abort), quote(collapse::fmean),
+                    quote(collapse::fsum))
+  inspect <- function(expr) {
+    if (!is.call(expr)) return(invisible(NULL))
+    head <- expr[[1L]]
+    if (!(is.symbol(head) && as.character(head) %in% allowed) &&
+        !any(vapply(qualified, identical, logical(1L), y = head))) {
+      rlang::abort("Unsupported operation in the bounded pipster mean.",
+                   class = "pipdata_engine_dependency_error")
+    }
+    for (arg in as.list(expr)[-1L]) inspect(arg)
+    return(invisible(NULL))
+  }
+  inspect(body(calculation))
+  globals <- codetools::findGlobals(calculation, merge = FALSE)
+  if (length(setdiff(globals$functions, c(allowed, "::"))) ||
+      length(setdiff(globals$variables, ".Machine"))) {
+    rlang::abort("Undeclared bounded pipster mean dependency.",
+                 class = "pipdata_engine_dependency_error")
+  }
+  # Bind the actual producer code; no caller-supplied package functions enter.
+  frozen <- new.env(parent = baseenv())
+  assign("::", pd_mean_namespace(dependencies), frozen)
+  lockEnvironment(frozen, bindings = TRUE)
+  calculation <- utils::removeSource(calculation)
+  attributes(calculation) <- NULL
+  environment(calculation) <- frozen
+
+  # The numeric default methods call native code in the loaded collapse library.
+  dll <- getLoadedDLLs()[["collapse"]]
+  components <- c(
+    lapply(dependencies, pd_canonical_function),
+    list(
+      pd_mean_adapter = pd_canonical_function(pd_mean_adapter),
+      pd_mean_namespace = pd_canonical_function(pd_mean_namespace),
+      "pipster::pipmd_mean" = pd_canonical_function(calculation),
+      "collapse:native" = digest::digest(file = dll[["path"]], algo = "sha256"),
+      ".Machine:double.max.exp" = .Machine$double.max.exp
+    )
+  )
+  return(list(calculation = calculation, components = components))
+}
+
 pd_engine_proof <- function(calculation, helpers, constants) {
   pd_engine_require_codetools()
   fail <- function(message) rlang::abort(message,
@@ -254,7 +326,10 @@ pd_engine_proof <- function(calculation, helpers, constants) {
   }
   bindings <- c(names(helpers), names(constants))
   adapter_name <- "pd_deflate_microdata"
-  if (adapter_name %in% bindings) fail("The bounded adapter name is reserved.")
+  mean_name <- "pd_mean_microdata"
+  if (any(c(adapter_name, mean_name) %in% bindings)) {
+    fail("Bounded adapter names are reserved.")
+  }
   if (anyDuplicated(bindings) || any(bindings %in% c("path", "parents"))) {
     fail("Proof bindings must be disjoint from each other and callback formals.")
   }
@@ -262,9 +337,13 @@ pd_engine_proof <- function(calculation, helpers, constants) {
   if (!all(vapply(functions, function(fn) is.function(fn) && !is.primitive(fn),
                    logical(1L)))) fail("Components must be ordinary R closures, not primitives.")
   adapter_used <- any(vapply(functions, function(fn)
-    adapter_name %in% codetools::findGlobals(fn), logical(1L)))
+     adapter_name %in% codetools::findGlobals(fn), logical(1L)))
   adapter <- if (adapter_used) pd_deflation_adapter() else NULL
   if (adapter_used) bindings <- c(bindings, adapter_name)
+  mean_used <- any(vapply(functions, function(fn)
+    mean_name %in% codetools::findGlobals(fn), logical(1L)))
+  mean <- if (mean_used) pd_mean_adapter() else NULL
+  if (mean_used) bindings <- c(bindings, mean_name)
   if (!identical(names(formals(calculation)), c("path", "parents"))) {
     fail("Calculation requires exactly (path, parents) formals.")
   }
@@ -358,7 +437,7 @@ pd_engine_proof <- function(calculation, helpers, constants) {
         fail(paste("Unsupported dynamic or side-effect operation:", expr[[1L]]))
       }
       if (!as.character(expr[[1L]]) %in% c(pure_base, names(helpers),
-          if (adapter_used) adapter_name)) {
+          if (adapter_used) adapter_name, if (mean_used) mean_name)) {
         fail("Unsupported dynamic or undeclared function dispatch.")
       }
       if (as.character(expr[[1L]]) %in% c("<-", "=", "->") &&
@@ -376,6 +455,7 @@ pd_engine_proof <- function(calculation, helpers, constants) {
   # separately included in component proof; effective parents belong to stamp.
   assign("::", pd_engine_read_boundary(access), private)
   if (adapter_used) assign(adapter_name, adapter$calculation, private)
+  if (mean_used) assign(mean_name, mean$calculation, private)
   operators <- setdiff(pure_base, c("{", "(", "if", "else", "for", "while",
     "repeat", "break", "next", "return", "function", "<-", "=", "->",
     "&&", "||", "list", "unclass", "invisible", "stop", "stopifnot"))
@@ -413,8 +493,8 @@ pd_engine_proof <- function(calculation, helpers, constants) {
   for (i in seq_along(helpers)) assign(names(helpers)[[i]], copies[[i + 1L]], envir = private)
   lockEnvironment(private, bindings = TRUE)
   out <- list(calculation = copies[[1L]], helpers = names(helpers),
-               constants = names(constants), environment = private, access = access,
-               adapter = if (adapter_used) adapter$components else NULL)
+                constants = names(constants), environment = private, access = access,
+                adapter = adapter$components, mean = mean$components)
   out$components <- pd_engine_components(out)
   return(out)
 }
@@ -441,6 +521,10 @@ pd_engine_components <- function(proof) {
   for (name in sort(names(proof$adapter))) {
     out[[paste0("adapter:", name)]] <- descriptor(proof$adapter[[name]],
       "pipdata-bounded-deflation-v1")
+  }
+  for (name in sort(names(proof$mean))) {
+    out[[paste0("adapter:mean:", name)]] <- descriptor(proof$mean[[name]],
+      "pipdata-bounded-mean-v1")
   }
   return(out[sort(names(out))])
 }
@@ -500,7 +584,49 @@ pd_engine_read_boundary <- function(access) {
           (fun == "st_execution_info" || identical(pin, parent$version_id))
       }, access$parents)
       if (length(matching) != 1L) rlang::abort("Read is not an effective declared parent path/version.")
-      value <- do.call(api, args)
+      if (!is.null(getOption("stamp.execution_input_root"))) {
+         parent_path <- matching[[1L]]$path
+         canonical <- function(x) {
+           path <- as.character(fs::path_norm(x))
+           if (.Platform$OS.type == "windows") tolower(path) else path
+         }
+         if (!identical(canonical(fs::path_abs(path)), parent_path)) {
+           rlang::abort("Read must use the exact declared path spelling.")
+         }
+          # Pin the read to the same owner as the admitted request.
+          aliases <- stamp::st_alias_list()
+         roots <- canonical(aliases$root)
+         owners <- which(startsWith(parent_path, paste0(roots, "/")))
+         output <- match(getOption("stamp.execution_output_alias"), aliases$alias)
+         if (length(output) == 1L && !is.na(output) && output %in% owners) {
+           owners <- output
+         } else if (length(owners)) {
+           owners <- owners[nchar(roots[owners]) == max(nchar(roots[owners]))]
+         }
+         if (length(owners) != 1L) rlang::abort("Exact parent owner is ambiguous or absent.")
+         owner <- aliases$alias[[owners]]
+         if (!is.null(matched$alias) && !identical(matched$alias, owner)) {
+           rlang::abort("Parent read alias differs from the verified owner.")
+         }
+         if (fun == "pip_read" &&
+             !identical(tolower(fs::path_ext(parent_path)), matched$format)) {
+           rlang::abort("Parent read format must match the verified path.")
+         }
+         value <- switch(fun,
+           pip_read = if (isTRUE(matched$metadata_only)) {
+             stamp::st_read_sidecar(parent_path, alias = owner, version_id = pin)
+           } else {
+             stamp::st_load_version(parent_path, pin, alias = owner, verbose = FALSE)
+           },
+           st_load_version = stamp::st_load_version(parent_path, pin, alias = owner,
+                                                   verbose = FALSE),
+           st_read_sidecar = stamp::st_read_sidecar(parent_path, alias = owner,
+                                                    version_id = pin),
+           st_execution_info = stamp::st_execution_info(parent_path, pin, alias = owner)
+         )
+      } else {
+        value <- do.call(api, args)
+      }
       if (fun == "st_execution_info" &&
           (!identical(value$state, "success") ||
            !identical(value$version_id, matching[[1L]]$version_id))) {

@@ -119,6 +119,34 @@ pd_lease_recover_offline <- function(context,
 }
 
 pd_pid_alive <- function(pid) {
+  if (identical(Sys.info()[["sysname"]], "Darwin")) {
+    if (!is.object(pid) && is.null(dim(pid)) &&
+        typeof(pid) %in% c("integer", "double") && length(pid) == 1L &&
+        is.finite(pid) &&
+        pid > 0 && pid <= .Machine$integer.max && pid == trunc(pid)) {
+      # Signal 0 sends nothing. Unlike pskill(), this probe distinguishes
+      # a missing process from one we lack permission to signal.
+      pid <- sprintf("%d", as.integer(pid))
+      output <- tryCatch(
+        suppressWarnings(system2(
+          "/bin/kill", c("-0", pid), stdout = TRUE, stderr = TRUE,
+          env = "LC_ALL=C"
+        )),
+        error = function(e) NULL
+      )
+      if (identical(output, character())) {
+        return(TRUE)
+      }
+      missing_process <- structure(
+        paste0("kill: ", pid, ": No such process"), status = 1L
+      )
+      if (identical(output, missing_process)) {
+        return(FALSE)
+      }
+    }
+    rlang::abort("Owner death cannot be demonstrated on this host.",
+                 class = "pipdata_manifest_recovery_owner_unknown")
+  }
   if (!is.numeric(pid) || length(pid) != 1L || is.na(pid) || pid <= 0) {
     return(FALSE)
   }
@@ -324,14 +352,7 @@ pd_committed_output_receipt <- function(manifest, stage, entity_id, artifact) {
   if (nrow(record) != 1L) {
     return(NULL)
   }
-  receipts <- record$output_receipts[[1L]]
-  while (is.list(receipts) && length(receipts) == 1L &&
-         is.list(receipts[[1L]]) && is.null(names(receipts[[1L]]))) {
-    receipts <- receipts[[1L]]
-  }
-  if (is.list(receipts) && !is.null(names(receipts))) {
-    receipts <- list(receipts)
-  }
+  receipts <- pd_output_receipts(record$output_receipts[[1L]])
   matches <- Filter(function(receipt) {
     is.list(receipt) && identical(receipt$artifact, artifact)
   }, receipts)
@@ -339,6 +360,18 @@ pd_committed_output_receipt <- function(manifest, stage, entity_id, artifact) {
     return(NULL)
   }
   return(matches[[1L]])
+}
+
+pd_output_receipts <- function(receipts) {
+  while (is.list(receipts) && length(receipts) == 1L &&
+         is.list(receipts[[1L]]) && is.null(names(receipts[[1L]]))) {
+    receipts <- receipts[[1L]]
+  }
+  fields <- c("alias", "artifact", "path", "version_id", "content_hash")
+  if (is.list(receipts) && all(fields %in% names(receipts))) {
+    receipts <- list(receipts)
+  }
+  return(receipts)
 }
 
 pd_assert_checkpoint_provenance <- function(execution, master, stage, results,

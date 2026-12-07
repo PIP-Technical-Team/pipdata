@@ -173,11 +173,11 @@ test_that("V3: exact validated raw pin survives a newer decoy and real clean met
   consumed <- inv_dlw_load(inv)
   evidence$consumed_raw <- consumed
   evidence$consumer_raw_reads <- reads$calls
-  expect_identical(reads$calls[[1L]]$id_name, id$survey_id)
+  expect_identical(reads$calls[[1L]]$id_name, tolower(id$survey_id))
   expect_identical(reads$calls[[1L]]$version, acquired$raw_pin$version_id)
   expect_identical(consumed$welfare, c(365, 730, 1095, 1460))
   expect_identical(consumed$weight, c(10, 20, 30, 40))
-  exact_raw <- pipload::load_dlw_data(id_name = id$survey_id,
+  exact_raw <- pipload::load_dlw_data(id_name = tolower(id$survey_id),
                                      version = inv$latest_version_id, verbose = FALSE)
   expect_identical(stamp::st_hash_obj(exact_raw), acquired$raw_pin$metadata$content_hash)
   counts <- upstream_acceptance_trace(c("pd_dlw_clean", "pd_aux_attr"))
@@ -307,5 +307,263 @@ test_that("V4: missing or ambiguous required aux rows reject before any downstre
       expect_identical(counts$pd_save_receipt, 0L, info = selected)
       expect_equal(after, before, info = selected)
     }
+  }
+})
+
+test_that("Phase 1: public one-survey workflow saves exact outputs and rejects missing weight", {
+  isolation <- upstream_acceptance_fixture(phase1 = TRUE)
+  packages <- upstream_phase1_packages()
+  aux <- upstream_phase1_aux()
+  input <- upstream_phase1_dlw()
+  valid_id <- input$ids[[1L]]
+  invalid_id <- input$ids[[2L]]
+  pip_id <- "ZXA_2012_SYNPHASE_INC_GPWG"
+  expect_identical(basename(stamp::st_alias_get("pip_meta")$root), "20261204_TEST")
+
+  acquired <- pipdata::pipdata_get_gmd(verbose = FALSE)
+  expect_identical(acquired$outcome, "success", info = format(acquired$failures))
+  expect_named(input$transport$pins, valid_id)
+  validation <- pipdata::pipdata_validate_gmd(verbose = FALSE)
+  expect_identical(validation$outcome, "success", info = format(validation$failures))
+  expect_identical(validation$inventory$survey_id, valid_id)
+  expect_identical(validation$inventory$status, "valid")
+  raw <- input$transport$pins[[valid_id]]
+  expect_identical(validation$inventory$latest_version_id, raw$version_id)
+
+  clean <- pipdata::pd_process_data(inv = validation$inventory, bootstrap = TRUE,
+                                   verbose = FALSE)
+  expect_identical(clean$pip_id, pip_id)
+
+  # Check rejection independently, before the valid survey enters deflation.
+  before <- upstream_phase1_products(isolation, invalid_id)
+  input$transport$catalog <- input$catalog
+  acquired <- pipdata::pipdata_get_gmd(verbose = FALSE)
+  expect_identical(acquired$outcome, "success", info = format(acquired$failures))
+  expect_named(input$transport$pins, c(valid_id, invalid_id))
+  validation <- pipdata::pipdata_validate_gmd(verbose = FALSE)
+  expect_identical(validation$outcome, "success", info = format(validation$failures))
+  expect_identical(validation$summary$surveys_invalid, invalid_id)
+  expect_identical(validation$summary$n_failed, 0L)
+  rejected <- validation$inventory[validation$inventory$survey_id == invalid_id]
+  expect_identical(rejected$status, "invalid")
+  expect_identical(rejected$latest_version_id,
+                   input$transport$pins[[invalid_id]]$version_id)
+  report <- pipload::load_gmd_valid_report(verbose = FALSE)
+  missing_weight <- report[report$table_name == invalid_id &
+                             report$type == "error" &
+                             report$description == "weight variable should be in the data"]
+  expect_equal(nrow(missing_weight), 1L)
+  expect_equal(upstream_phase1_products(isolation, invalid_id), before)
+
+  no_clean <- pipdata::pd_process_data(inv = validation$inventory,
+                                      bootstrap = TRUE, verbose = FALSE)
+  expect_identical(no_clean$pip_id, pip_id)
+  expect_equal(upstream_phase1_products(isolation, invalid_id), before)
+
+  # Change latest only after checking V2. The original metadata pin must
+  # still supply CPI 4, not the decoy CPI 8, in adjustment and fresh R.
+  metadata_file <- paste0(pip_id, ".qs2")
+  decoy <- pipload::pip_read(pip_id, version = clean$version_id_metadata,
+                            alias = "pip_meta", verbose = FALSE)
+  decoy$cpi <- c(`2017_national` = 8)
+  decoy_pin <- pipload::pip_write(decoy, id = metadata_file, alias = "pip_meta",
+                                 verbose = FALSE)
+  expect_false(identical(decoy_pin$version_id, clean$version_id_metadata))
+  expect_identical(stamp::st_latest(metadata_file, alias = "pip_meta"),
+                   decoy_pin$version_id)
+  expect_false(identical(decoy_pin$metadata$content_hash,
+                         clean$content_hash_metadata))
+
+  context <- pd_dependency_context()
+  manifest <- pd_manifest_read(context, allow_absent = FALSE)
+  manifest_identity <- attr(manifest, "manifest_identity")
+  expect_gt(manifest_identity$generation, 0L)
+  expect_identical(manifest_identity$filename,
+                   basename(pd_manifest_files(context)[[1L]]))
+  producer_aliases <- c("pip", "pip_meta", "aux")
+  producer_roots <- vapply(producer_aliases, function(alias) {
+    stamp::st_alias_get(alias)$root
+  }, character(1L))
+  producers_before <- lapply(producer_roots, upstream_phase1_files)
+  calculation <- upstream_phase1_adjust(isolation, pip_id, valid_id, aux)
+  expect_equal(lapply(producer_roots, upstream_phase1_files), producers_before)
+  adjusted <- calculation$result
+  versions <- c(pip = clean$version_id_data, pip_meta = clean$version_id_metadata,
+                 pip_deflated = adjusted$version_id)
+  expect_identical(adjusted$status, "built", info = format(adjusted))
+  expect_identical(adjusted$attempted, TRUE)
+  expect_identical(calculation$source_records$clean$version_id,
+                   clean$version_id_data)
+  expect_identical(calculation$source_records$metadata$version_id,
+                   clean$version_id_metadata)
+  expect_identical(calculation$source_records$pfw$version_id, aux$pfw$version_id)
+  expect_named(versions, c("pip", "pip_meta", "pip_deflated"))
+  expect_true(all(!is.na(versions) & nzchar(versions)))
+  reopened <- upstream_phase1_reopen(isolation, pip_id, versions, valid_id,
+                                     adjusted)
+  expect_false(identical(reopened$pid, Sys.getpid()))
+  expect_identical(reopened$packages, packages)
+  expect_identical(reopened$manifest_identity, manifest_identity)
+  saved <- reopened$products$pip
+  meta <- reopened$products$pip_meta
+  price_adjusted <- reopened$products$pip_deflated
+  expect_identical(stamp::st_hash_obj(saved), clean$content_hash_data)
+  expect_identical(stamp::st_hash_obj(meta), clean$content_hash_metadata)
+  expect_identical(reopened$adjustment$state, "success")
+  expect_identical(reopened$adjustment$version_id, adjusted$version_id)
+  exact_parents <- calculation$parents
+  parent_paths <- vapply(exact_parents, `[[`, character(1L), "path")
+  expect_identical(reopened$adjustment$receipt$request$parents,
+                   exact_parents[order(parent_paths, method = "radix")])
+  expect_identical(reopened$adjustment$receipt$output$content_hash,
+                   stamp::st_hash_obj(price_adjusted))
+  output_id <- if (.Platform$OS.type == "windows") tolower(pip_id) else pip_id
+  expect_identical(basename(adjusted$path), paste0(output_id, ".rds"))
+  expect_identical(attr(saved, "survey_id"), valid_id)
+  expect_identical(meta$survey_id, valid_id)
+  expect_identical(meta$cpi, c(`2017_national` = 4))
+  expect_identical(meta$ppp, c(ppp_2017_01_01_national = 2))
+  expect_identical(as.character(saved$hhid), c("h1", "h2"))
+  expect_identical(as.character(saved$pid), c("p1", "p2"))
+  expect_equal(saved$welfare, c(16, 64))
+  expect_equal(saved$weight, c(1, 2))
+  # Annual welfare / 365 days / CPI 4 / PPP 2 gives (2, 8).
+  hhid <- as.character(price_adjusted$hhid)
+  pid <- as.character(price_adjusted$pid)
+  rows <- order(hhid, pid, method = "radix")
+  expect_identical(list(hhid = hhid[rows], pid = pid[rows]),
+                   list(hhid = c("h1", "h2"), pid = c("p1", "p2")))
+  expect_identical(grep("^welfare_(ppp_)?[0-9]{4}", names(price_adjusted),
+                        value = TRUE), "welfare_2017")
+  expect_equal(price_adjusted$weight[rows], c(1, 2))
+  expect_equal(price_adjusted[["welfare_2017"]][rows], c(2, 8))
+
+  stages <- c(pip = "clean", pip_meta = "metadata")
+  entities <- c(pip = valid_id, pip_meta = pip_id)
+  for (alias in names(stages)) {
+    records <- reopened$records
+    row <- records[records$stage == stages[[alias]] &
+                     records$entity_id == entities[[alias]]]
+    expect_equal(nrow(row), 1L)
+    receipts <- pd_output_receipts(row$output_receipts[[1L]])
+    expect_length(receipts, 1L)
+    receipt <- receipts[[1L]]
+    expect_identical(receipt$alias, alias)
+    expect_identical(receipt$path, calculation$parents[[match(alias, names(stages))]]$path)
+    expect_identical(receipt$version_id, versions[[alias]])
+    expect_identical(receipt$content_hash,
+                     stamp::st_hash_obj(reopened$products[[alias]]))
+  }
+
+  raw_input <- c(version = raw$version_id, hash = raw$metadata$content_hash)
+  aux_input <- lapply(aux, function(pin) {
+    c(version = pin$version_id, hash = pin$metadata$content_hash)
+  })
+  expected_inputs <- list(
+    clean = list(dlw = raw_input, pfw = aux_input$pfw),
+    metadata = c(list(clean_data = c(version = clean$version_id_data,
+                                     hash = clean$content_hash_data)),
+                 stats::setNames(aux_input[c("cpi", "ppp", "pop", "gdp", "pce")],
+                                 paste0("aux_", c("cpi", "ppp", "pop", "gdp", "pce"))))
+  )
+  # These manifest fingerprints describe consumed values, not whole aux files.
+  expected_aux_values <- list(
+    aux_cpi = c(`2017_national` = 4),
+    aux_ppp = c(ppp_2017_01_01_national = 2),
+    aux_pop = c(`2012_national` = 1000),
+    aux_gdp = c(`2012_national` = 3500),
+    aux_pce = c(`2012_national` = 2400)
+  )
+  expected_fingerprints <- c(
+    dlw = raw$metadata$content_hash, clean_data = clean$content_hash_data,
+    vapply(expected_aux_values, function(value) {
+      pd_hash_object(list(data_level = "national", value = value))
+    }, character(1L))
+  )
+  input_entities <- c(clean = valid_id, metadata = pip_id)
+  for (stage_name in names(expected_inputs)) {
+    pins <- expected_inputs[[stage_name]]
+    observed <- reopened$inputs[reopened$inputs$stage == stage_name]
+    expect_setequal(observed$name, names(pins))
+    expect_false(anyDuplicated(observed$name) > 0L)
+    observed <- observed[match(names(pins), observed$name)]
+    expect_identical(observed$entity_id,
+                     rep(input_entities[[stage_name]], nrow(observed)))
+    expect_identical(observed$version_id, vapply(pins, `[[`, "", "version") |> unname())
+    expect_identical(observed$resolved_hash, vapply(pins, `[[`, "", "hash") |> unname())
+    checked <- observed$name %in% names(expected_fingerprints)
+    expect_identical(observed$content_hash[checked],
+                      unname(expected_fingerprints[observed$name[checked]]))
+  }
+})
+
+test_that("Phase 2: one request saves the mean of its exact adjusted survey", {
+  isolation <- upstream_acceptance_fixture(phase1 = TRUE)
+  aux <- upstream_phase1_aux()
+  input <- upstream_phase1_dlw()
+  survey_id <- input$ids[[1L]]
+  pip_id <- "ZXA_2012_SYNPHASE_INC_GPWG"
+  acquired <- pipdata::pipdata_get_gmd(verbose = FALSE)
+  expect_identical(acquired$outcome, "success", info = format(acquired$failures))
+  validation <- pipdata::pipdata_validate_gmd(verbose = FALSE)
+  expect_identical(validation$inventory$status, "valid")
+  clean <- pipdata::pd_process_data(inv = validation$inventory, bootstrap = TRUE,
+                                    verbose = FALSE)
+  expect_identical(clean$pip_id, pip_id)
+
+  # Enumerate the expected graph from the producer pins, not the recipe result.
+  output_id <- if (.Platform$OS.type == "windows") tolower(pip_id) else pip_id
+  inputs <- c(pip = clean$version_id_data, pip_meta = clean$version_id_metadata,
+              aux = aux$pfw$version_id)
+  input_files <- c(rep(paste0(output_id, ".qs2"), 2L), "pfw.qs2")
+  input_paths <- vapply(names(inputs), function(alias) {
+    stamp::st_alias_get(alias)$root
+  }, character(1L))
+  input_paths <- file.path(input_paths, input_files)
+  if (.Platform$OS.type == "windows") input_paths <- tolower(input_paths)
+  expected_inputs <- Map(function(path, version_id) {
+    list(path = path, version_id = version_id)
+  }, input_paths, unname(inputs))
+  expected_outputs <- paste0(output_id, c(".rds", "-mean.rds"))
+  calculation <- upstream_phase1_adjust(isolation, pip_id, survey_id, aux,
+                                       include_mean = TRUE)
+  result <- calculation$result
+  expect_equal(nrow(result), 2L)
+  expect_setequal(basename(result$path), expected_outputs)
+  expect_identical(result$status, rep("built", 2L), info = format(result))
+  expect_identical(result$attempted, rep(TRUE, 2L))
+  adjusted <- result[match(expected_outputs[[1L]], basename(result$path))]
+  mean_result <- result[match(expected_outputs[[2L]], basename(result$path))]
+
+  alias <- "pip_deflated"
+  surveyed <- stamp::st_load_version(adjusted$path, adjusted$version_id,
+                                     alias = alias, verbose = FALSE)
+  expect_equal(surveyed[["welfare_2017"]], c(2, 8))
+  expect_equal(surveyed$weight, c(1, 2))
+  saved <- stamp::st_load_version(mean_result$path, mean_result$version_id,
+                                  alias = alias, verbose = FALSE)
+  # (2 * 1 + 8 * 2) / (1 + 2) = 6.
+  expect_identical(saved, list(mean = 6))
+
+  input_root <- as.character(fs::path_real(isolation$stores))
+  withr::local_options(list(stamp.execution_input_root = input_root))
+  adjustment_info <- stamp::st_execution_info(adjusted$path, adjusted$receipt_id,
+                                              alias = alias)
+  mean_info <- stamp::st_execution_info(mean_result$path, mean_result$receipt_id,
+                                        alias = alias)
+  expect_identical(adjustment_info$version_id, adjusted$version_id)
+  expect_identical(adjustment_info$receipt$request$parents,
+                    unname(expected_inputs[order(input_paths, method = "radix")]))
+  expect_identical(mean_info$version_id, mean_result$version_id)
+  expect_identical(mean_info$receipt$request$parents,
+                    list(list(path = adjusted$path, version_id = adjusted$version_id)))
+  producer <- mean_info$receipt$request$components[["adapter:mean:pipster::pipmd_mean"]]
+  expect_identical(producer$hash,
+                     pd_engine_digest(pd_canonical_function(pipster::pipmd_mean)))
+  for (name in c("fmean", "fsum")) {
+    component <- paste0("adapter:mean:collapse::", name)
+    method <- utils::getS3method(name, "default", envir = asNamespace("collapse"))
+    expect_identical(mean_info$receipt$request$components[[component]]$hash,
+                     pd_engine_digest(pd_canonical_function(method)), info = name)
   }
 })
