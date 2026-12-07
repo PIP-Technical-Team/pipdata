@@ -32,6 +32,10 @@ test_that("authoritative deflation uses only exact pinned inputs", {
   expect_identical(called$metadata_version_id, "m1")
   expect_identical(called$data_hash, "dh")
   expect_identical(called$metadata_hash, "mh")
+  expect_identical(result$data_version_id, "d1")
+  expect_identical(result$metadata_version_id, "m1")
+  expect_identical(result$data_hash, "dh")
+  expect_identical(result$metadata_hash, "mh")
 })
 
 test_that("authoritative deflation fails closed on incomplete actions", {
