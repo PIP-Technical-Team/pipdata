@@ -138,6 +138,122 @@ test_that("write_survey_parquet overwrites when overwrite = TRUE", {
   expect_identical(result$status, "written")
 })
 
+test_that("skipped file summary describes the stored dimensions", {
+  tmp <- withr::local_tempdir()
+  dt <- make_arrow_dt()
+  dt[, educat4 := 2L]
+  expect_identical(write_survey_parquet(dt, tmp)$status, "written")
+  dt[, educat4 := NULL]
+  result <- write_survey_parquet(dt, tmp)
+  expect_identical(result$status, "skipped")
+  expect_match(result$available_dimensions, "educat4")
+})
+
+test_that("direct writer rejects inconsistent identifiers before writing", {
+  tmp <- withr::local_tempdir()
+  dt <- make_arrow_dt()
+  data.table::set(dt, i = 1L, j = "pip_id", value = "OTHER")
+
+  expect_error(write_survey_parquet(dt, tmp), "pip_id")
+  expect_length(list.files(tmp, recursive = TRUE), 0L)
+})
+
+test_that("existing incompatible parquet is not reported as skipped", {
+  tmp <- withr::local_tempdir()
+  dt <- make_arrow_dt()
+  result <- write_survey_parquet(dt, tmp)
+  arrow::write_parquet(data.frame(bad = 1), result$file_path)
+
+  result <- suppressWarnings(write_survey_parquet(dt, tmp))
+  expect_identical(result$status, "error")
+  expect_match(result$message, "(?i)(schema|required|missing)")
+})
+
+test_that("existing file must contain the requested optional dimensions", {
+  tmp <- withr::local_tempdir()
+  dt <- make_arrow_dt()
+  original <- write_survey_parquet(dt, tmp)
+  data.table::set(dt, j = "educat4", value = rep(2L, nrow(dt)))
+
+  result <- suppressWarnings(write_survey_parquet(dt, tmp))
+  expect_identical(result$status, "error")
+  expect_match(result$message, "educat4")
+  expect_true(file.exists(original$file_path))
+})
+
+test_that("failed staged validation preserves the original file", {
+  tmp <- withr::local_tempdir()
+  dt <- make_arrow_dt()
+  original <- write_survey_parquet(dt, tmp)
+  before <- readBin(original$file_path, "raw", n = file.info(original$file_path)$size)
+
+  local_mocked_bindings(
+    .validate_parquet_schema = function(path, expected = NULL) {
+      stop("injected staged validation failure")
+    },
+    .package = "pipdata"
+  )
+  result <- suppressWarnings(write_survey_parquet(dt, tmp, overwrite = TRUE))
+
+  expect_identical(result$status, "error")
+  expect_match(result$message, "injected staged validation failure")
+  expect_identical(
+    readBin(original$file_path, "raw", n = file.info(original$file_path)$size),
+    before
+  )
+})
+
+test_that("failed installation restores the original file", {
+  tmp <- withr::local_tempdir()
+  dt <- make_arrow_dt()
+  original <- write_survey_parquet(dt, tmp)
+  before <- readBin(original$file_path, "raw", n = file.info(original$file_path)$size)
+  calls <- 0L
+  local_mocked_bindings(
+    .rename_survey_file = function(from, to) {
+      calls <<- calls + 1L
+      if (calls == 2L) return(FALSE)
+      file.rename(from, to)
+    },
+    .package = "pipdata"
+  )
+
+  result <- suppressWarnings(write_survey_parquet(dt, tmp, overwrite = TRUE))
+  expect_identical(result$status, "error")
+  expect_match(result$message, "original restored")
+  expect_identical(
+    readBin(original$file_path, "raw", n = file.info(original$file_path)$size),
+    before
+  )
+})
+
+test_that("failed restoration retains and reports the recovery file", {
+  tmp <- withr::local_tempdir()
+  dt <- make_arrow_dt()
+  original <- write_survey_parquet(dt, tmp)
+  before <- readBin(original$file_path, "raw", n = file.info(original$file_path)$size)
+  calls <- 0L
+  recovery <- NULL
+  local_mocked_bindings(
+    .rename_survey_file = function(from, to) {
+      calls <<- calls + 1L
+      if (calls == 1L) {
+        recovery <<- to
+        return(file.rename(from, to))
+      }
+      FALSE
+    },
+    .package = "pipdata"
+  )
+  on.exit(if (!is.null(recovery)) unlink(dirname(recovery), recursive = TRUE), add = TRUE)
+
+  result <- suppressWarnings(write_survey_parquet(dt, tmp, overwrite = TRUE))
+  expect_identical(result$status, "error")
+  expect_match(result$message, "restoration failed")
+  expect_true(grepl(recovery, result$message, fixed = TRUE))
+  expect_identical(readBin(recovery, "raw", n = file.info(recovery)$size), before)
+})
+
 # ===========================================================================
 # .validate_for_write() — version partition key consistency
 # ===========================================================================

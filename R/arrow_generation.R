@@ -9,12 +9,9 @@
 .ALLOWED_COLS_GEN  <- NULL
 .OPTIONAL_DIMS_GEN <- NULL
 
-# Lazy accessors — return the cached global when initialised by .onLoad(),
-# otherwise fall back to calling piptm:: directly. This makes the arrow
-# generation functions robust in load_all() development sessions where
-# piptm may not be on the search path yet.
+# Resolve the schema and dimensions from piptm so option changes are respected.
 .get_schema <- function() {
-  if (is.null(.SCHEMA_GEN)) piptm::pip_arrow_schema() else .SCHEMA_GEN
+  piptm::pip_arrow_schema()
 }
 .get_required_cols <- function() {
   if (is.null(.REQUIRED_COLS_GEN)) piptm::pip_required_cols() else .REQUIRED_COLS_GEN
@@ -23,9 +20,6 @@
   if (is.null(.ALLOWED_COLS_GEN)) piptm::pip_allowed_cols() else .ALLOWED_COLS_GEN
 }
 .get_optional_dims <- function() {
-  if (!is.null(.OPTIONAL_DIMS_GEN)) {
-    return(.OPTIONAL_DIMS_GEN)
-  }
   if (exists("pip_optional_dims", envir = asNamespace("piptm"), inherits = FALSE)) {
     get("pip_optional_dims", envir = asNamespace("piptm"))()
   } else {
@@ -114,8 +108,7 @@
 #'
 #' @return An `arrow::Schema` object.
 #' @keywords internal
-.build_arrow_schema <- function(col_names) {
-  schema <- .get_schema()
+.build_arrow_schema <- function(col_names, schema = .get_schema()) {
 
   fields <- lapply(col_names, function(nm) {
     if (nm %in% names(schema$fields)) {
@@ -132,6 +125,15 @@
   do.call(arrow::schema, fields)
 }
 
+.validate_for_write <- function(dt) {
+  validate_schema_conformance(dt)
+  invisible(TRUE)
+}
+
+.rename_survey_file <- function(from, to) {
+  tryCatch(file.rename(from, to), error = function(e) FALSE)
+}
+
 
 # ---------------------------------------------------------------------------
 # write_survey_parquet()
@@ -143,10 +145,9 @@
 #' [prepare_for_arrow()]) and writes it to the correct partition directory
 #' inside the Master Arrow Repository.
 #'
-#' No validation is performed here. Full schema conformance validation is the
-#' responsibility of [prepare_for_arrow()], which must always be called before
-#' this function. If execution reaches this function, the data is assumed
-#' to be guaranteed conformant.
+#' Prepared values are validated again before writing. Existing files are
+#' checked using their Parquet footer before they can be skipped; footer checks
+#' do not establish row-level value conformance.
 #'
 #' Partition structure:
 #' ```
@@ -219,6 +220,9 @@ write_survey_parquet <- function(dt,
     )
   }
 
+  .validate_for_write(dt)
+  schema <- .get_schema()
+
   # --- Extract scalar partition keys -----------------------------------------
   country_code  <- dt[1L, country_code]
   surveyid_year <- dt[1L, surveyid_year]
@@ -244,6 +248,7 @@ write_survey_parquet <- function(dt,
   # --- Identify available breakdown dimensions present in this survey --------
   dim_cols         <- intersect(.get_optional_dims(), names(dt))
   avail_dimensions <- paste(dim_cols, collapse = ", ")
+  expected <- list(dimensions = dim_cols, welfare = attr(dt, "welfare_vars"))
 
   # --- Build summary row skeleton --------------------------------------------
   summary_base <- data.table::data.table(
@@ -260,6 +265,19 @@ write_survey_parquet <- function(dt,
 
   # --- Skip if file exists and overwrite is FALSE ----------------------------
   if (!overwrite && file.exists(parquet_file)) {
+    check <- tryCatch({
+      .validate_parquet_schema(parquet_file, expected = expected)
+    }, error = function(e) e)
+    if (inherits(check, "error")) {
+      summary_base[, `:=`(status = "error", message = paste0(
+        "Invalid existing file ", parquet_file, " (", pip_id_val, "): ",
+        conditionMessage(check)
+      ))]
+      return(summary_base[])
+    }
+    summary_base[, available_dimensions := paste(
+      intersect(.get_optional_dims(), check), collapse = ", "
+    )]
     cli::cli_inform(paste0("Skipping existing file: ", rel_path))
     summary_base[, `:=`(status = "skipped")]
     return(summary_base[])
@@ -271,7 +289,7 @@ write_survey_parquet <- function(dt,
   }
 
   # --- Build explicit Arrow schema for this survey's columns -----------------
-  arrow_schema <- .build_arrow_schema(names(dt))
+  arrow_schema <- .build_arrow_schema(names(dt), schema = schema)
 
   # Embed ppp_sort in schema metadata so generate_release_manifest() recovers
   # the authoritative value (from attr(dt, "ppp_sort"), set by pipload) rather
@@ -288,14 +306,47 @@ write_survey_parquet <- function(dt,
   # Convert to Arrow Table first so the schema is applied before writing.
   # arrow::write_parquet() does not accept a schema= argument directly;
   # the schema must be enforced at the Table level via arrow::as_arrow_table().
+  stage_dir <- tempfile(
+    pattern = ".pipdata-stage-", tmpdir = arrow_repo_path
+  )
+  if (!dir.create(stage_dir, showWarnings = FALSE)) {
+    cli::cli_abort("Could not create staging directory {.path {stage_dir}}.")
+  }
+  keep_stage <- FALSE
+  stage_file <- file.path(stage_dir, "candidate.parquet")
+  backup_file <- file.path(stage_dir, "original.parquet")
+  installed <- FALSE
+  on.exit({
+    if (!keep_stage && (!file.exists(backup_file) || installed)) {
+      unlink(stage_dir, recursive = TRUE)
+    }
+  }, add = TRUE)
+
   write_result <- tryCatch(
     {
       arrow_table <- arrow::as_arrow_table(dt, schema = arrow_schema)
       arrow::write_parquet(
         x           = arrow_table,
-        sink        = parquet_file,
+        sink        = stage_file,
         compression = "snappy"
       )
+      .validate_parquet_schema(stage_file, expected = expected)
+      if (file.exists(parquet_file)) {
+        if (!overwrite) stop("Destination appeared during staging; not replacing it.")
+        if (!.rename_survey_file(parquet_file, backup_file)) {
+          stop("Could not move the original file to the recovery directory.")
+        }
+      }
+      if (!.rename_survey_file(stage_file, parquet_file)) {
+        if (file.exists(backup_file) &&
+            !.rename_survey_file(backup_file, parquet_file)) {
+          keep_stage <- TRUE
+          stop(paste0("Installation and restoration failed; original retained at ",
+                      backup_file))
+        }
+        stop("Could not install staged Parquet file; original restored if present.")
+      }
+      installed <- TRUE
       "ok"
     },
     error = function(e) conditionMessage(e)
@@ -305,7 +356,6 @@ write_survey_parquet <- function(dt,
     summary_base[, `:=`(n_rows = nrow(dt), status = "written")]
     cli::cli_inform(paste0("Written [", nrow(dt), " rows] -> ", rel_path))
   } else {
-    if (file.exists(parquet_file)) unlink(parquet_file)
     summary_base[, `:=`(status = "error", message = write_result)]
     cli::cli_warn(paste0("Failed to write ", rel_path, ": ", write_result))
   }

@@ -146,11 +146,11 @@ test_that("mixed column (some NA, some finite) is retained but fails validation"
 # New pass-through int32 columns
 # ===========================================================================
 
-test_that("new int32 columns survive prepare_for_arrow() and are cast to integer", {
+test_that("new dimension columns retain their schema types", {
   dt <- make_deflated_dt()
   # Add a representative mix of new columns as raw numeric (as might come from
   # survey microdata before standardisation)
-  dt[, hsize        := c(4L,   3L,   5L)]
+  dt[, hsize        := c(4,    3,    5)]
   dt[, lstatus      := c(1L,   2L,   1L)]
   dt[, empstat      := c(1L,   3L,   1L)]
   dt[, industrycat4 := c(2L,   1L,   3L)]
@@ -159,7 +159,8 @@ test_that("new int32 columns survive prepare_for_arrow() and are cast to integer
 
   result <- pipdata::prepare_for_arrow(dt, pip_id = "KAZ_2006_HBS_CON_ALL")
 
-  for (col in c("hsize", "lstatus", "empstat", "industrycat4",
+  expect_type(result$hsize, "double")
+  for (col in c("lstatus", "empstat", "industrycat4",
                 "imp_wat_rec", "electricity")) {
     expect_true(col %in% names(result),
                 label = paste(col, "present in output"))
@@ -188,7 +189,7 @@ test_that("all 18 new int32 column names are allowed by prepare_for_arrow()", {
     "industrycat4",  "industrycat4_2",  "industrycat4_year",  "industrycat4_2_year"
   )
   for (col in new_cols) {
-    dt[, (col) := 1L]
+    dt[, (col) := if (col == "hsize") 1 else 1L]
   }
   expect_no_error(
     pipdata::prepare_for_arrow(dt, pip_id = "KAZ_2006_HBS_CON_ALL")

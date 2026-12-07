@@ -339,6 +339,11 @@ validate_schema_conformance <- function(dt) {
 
   errors <- character(0L)
 
+  extra <- setdiff(names(dt), c(names(fields), welfare_vars))
+  if (length(extra)) {
+    errors <- c(errors, paste("Unknown columns:", paste(extra, collapse = ", ")))
+  }
+
   # §5.1 — Required schema columns present
   required_cols    <- names(fields)[
     vapply(fields, function(f) isTRUE(f$required), logical(1L))
@@ -429,15 +434,53 @@ validate_schema_conformance <- function(dt) {
   }
 
   # §5.7 — Partition key consistency
-  for (key in c("country_code", "surveyid_year", "welfare_type", "version")) {
+  for (key in c("country_code", "surveyid_year", "welfare_type", "version", "pip_id")) {
     if (key %in% names(dt)) {
       n <- dt[, data.table::uniqueN(get(key))]
-      if (n != 1L) {
+      if (n != 1L || anyNA(dt[[key]])) {
         errors <- c(errors, paste0(
-          "Partition key '", key, "' must be constant within one file ",
+          "Partition key '", key, "' must be non-missing and constant within one file ",
           "but has ", n, " distinct value(s)."
         ))
       }
+    }
+  }
+
+  identity <- c("pip_id", "country_code", "surveyid_year", "welfare_type")
+  if (all(identity %in% names(dt)) && nrow(dt) > 0L &&
+      !anyNA(unlist(dt[1L, ..identity], use.names = FALSE))) {
+    id <- dt[["pip_id"]][1L]
+    prefix <- paste0(dt[["country_code"]][1L], "_", dt[["surveyid_year"]][1L], "_")
+    welfare_token <- paste0("_", dt[["welfare_type"]][1L], "(_|$)")
+    if (!startsWith(id, prefix) || !grepl(welfare_token, id)) {
+      errors <- c(errors, "pip_id does not match its partition country, year or welfare type.")
+    }
+  }
+
+  # Check domains where the recode specification defines category codes.
+  specs <- .read_recode_spec()$variables
+  for (column in intersect(names(dt), names(specs))) {
+    spec <- specs[[column]]
+    if (!identical(spec$type, "factor") || !is.integer(dt[[column]])) next
+    codes <- suppressWarnings(as.integer(names(spec$mapping)))
+    if (!length(codes) || anyNA(codes)) {
+      errors <- c(errors, paste0(column, ": missing or invalid category mapping."))
+      next
+    }
+    invalid <- setdiff(unique(stats::na.omit(dt[[column]])), codes)
+    if (length(invalid)) {
+      errors <- c(errors, paste0(column, ": invalid category codes: ",
+                                 paste(invalid, collapse = ", ")))
+    }
+  }
+
+  indicators <- c("female", "male", "urban", "rural", names(specs)[vapply(
+    specs, function(x) identical(x$recode_type, "indicator"), logical(1L)
+  )])
+  for (column in intersect(names(dt), indicators)) {
+    if (is.integer(dt[[column]]) && any(!is.na(dt[[column]]) &
+                                          !dt[[column]] %in% c(0L, 1L))) {
+      errors <- c(errors, paste0(column, ": invalid binary indicator codes."))
     }
   }
 

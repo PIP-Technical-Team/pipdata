@@ -160,6 +160,17 @@ make_fixture_inventory <- function(surveys = list(
   data.table::rbindlist(surveys)
 }
 
+conform_manifest_fixture <- function(dt) {
+  dt <- data.table::copy(dt)
+  dt[, survey_acronym := NULL]
+  dt[, version := "v01_v02"]
+  if ("welfare" %in% names(dt)) data.table::setnames(dt, "welfare", "welfare_lcu")
+  for (name in intersect(c("gender", "area"), names(dt))) {
+    data.table::set(dt, j = name, value = as.integer(dt[[name]]))
+  }
+  dt
+}
+
 # ===========================================================================
 # .derive_parquet_path()
 # ===========================================================================
@@ -272,27 +283,20 @@ test_that("discover_parquet_dimensions detects expanded optional columns (hsize,
   expect_false("area"    %in% dims)
 })
 
-test_that(".manifest_dim_cols derives its list from piptm::pip_arrow_schema()", {
+test_that(".manifest_dim_cols follows the configured piptm schema", {
+  withr::local_options(piptm.optional_vars = c("gender", "age", "industrycat4"))
   dims <- pipdata:::.manifest_dim_cols()
-  # Must include all new families
-  expect_true(all(c(
-    "gender", "area", "educat4", "educat5", "educat7", "age",
-    "hsize", "imp_wat_rec", "imp_san_rec", "electricity",
-    "lstatus", "lstatus_year",
-    "empstat", "empstat_2", "empstat_year", "empstat_2_year",
-    "industrycat10", "industrycat10_2", "industrycat10_year", "industrycat10_2_year",
-    "industrycat4",  "industrycat4_2",  "industrycat4_year",  "industrycat4_2_year"
-  ) %in% dims))
-  # Required columns must not appear
-  required <- piptm::pip_required_cols()
-  expect_false(any(required %in% dims))
+  expect_identical(dims, c("gender", "age", "industrycat4"))
+  expect_false(any(piptm::pip_required_cols() %in% dims))
+  options(piptm.optional_vars = NULL)
+  expect_length(pipdata:::.manifest_dim_cols(), 0L)
 })
 
 # ===========================================================================
 # build_manifest_entry()
 # ===========================================================================
 
-test_that("build_manifest_entry returns a correctly structured list with 12 fields", {
+test_that("build_manifest_entry returns the 16-field manifest contract", {
   entry <- build_manifest_entry(
     country_code   = "COL",
     surveyid_year  = 2010L,
@@ -304,15 +308,20 @@ test_that("build_manifest_entry returns a correctly structured list with 12 fiel
     pip_id         = "COL_2010_ECH_V01_M_V02_A_INC",
     dimensions     = c("gender", "area"),
     welfare_vars   = c("welfare_lcu", "welfare_ppp_2017_01_02"),
-    ppp_sort       = 2017L
+    ppp_sort       = 2017L,
+    country_name   = "Colombia",
+    region_name    = "Latin America",
+    region_code    = "LAC",
+    n_obs          = 10L,
+    dimensions_n_obs = c(gender = 9L, area = 10L)
   )
 
   expect_type(entry, "list")
-  # Exactly 12 fields
   expect_named(entry, c(
-    "pip_id", "survey_id", "country_code", "year", "welfare_type",
-    "version", "survey_acronym", "module", "reporting_level", "dimensions",
-    "welfare_vars", "ppp_sort"
+    "pip_id", "survey_id", "country_code", "country_name", "region_name",
+    "region_code", "year", "welfare_type", "version", "survey_acronym",
+    "module", "dimensions", "welfare_vars", "ppp_sort", "n_obs",
+    "dimensions_n_obs"
   ))
   expect_identical(entry$pip_id,          "COL_2010_ECH_V01_M_V02_A_INC")
   expect_identical(entry$survey_id,       "COL_2010_ECH_V01_M_V02_A_GMD_ALL")
@@ -322,7 +331,12 @@ test_that("build_manifest_entry returns a correctly structured list with 12 fiel
   expect_identical(entry$version,         "v01_v02")
   expect_identical(entry$survey_acronym,  "ECH")
   expect_identical(entry$module,          "ALL")
-  expect_identical(entry$reporting_level, "national")
+  expect_null(entry$reporting_level)
+  expect_identical(entry$country_name, "Colombia")
+  expect_identical(entry$region_name, "Latin America")
+  expect_identical(entry$region_code, "LAC")
+  expect_identical(entry$n_obs, 10L)
+  expect_identical(entry$dimensions_n_obs, list(gender = 9L, area = 10L))
   expect_identical(entry$dimensions,      c("gender", "area"))
   expect_identical(entry$welfare_vars,    c("welfare_lcu", "welfare_ppp_2017_01_02"))
   expect_identical(entry$ppp_sort,        2017L)
@@ -388,7 +402,7 @@ test_that("generate_release_manifest writes valid JSON with new format and retur
   tmp_manifest <- withr::local_tempdir()
 
   # Write fixture Parquet with multi-welfare columns + 2 dims + ppp_sort metadata
-  dt  <- make_fixture_dt_multi(dims = c("gender", "area"), ppp_suffix = "2017_01_02")
+  dt  <- conform_manifest_fixture(make_fixture_dt_multi(dims = c("gender", "area"), ppp_suffix = "2017_01_02"))
   write_fixture_parquet(tmp_arrow, dt, version = "v01_v02", ppp_sort = 2017L)
 
   inv <- make_fixture_inventory()
@@ -415,12 +429,13 @@ test_that("generate_release_manifest writes valid JSON with new format and retur
   expect_null(manifest$surveys)
   expect_null(manifest$arrow_root)
 
-  # Verify entry schema (12 fields)
+  # Verify entry schema, including observation counts and geographic metadata.
   entry <- manifest$entries[[1L]]
   expect_named(entry, c(
-    "pip_id", "survey_id", "country_code", "year", "welfare_type",
-    "version", "survey_acronym", "module", "reporting_level", "dimensions",
-    "welfare_vars", "ppp_sort"
+    "pip_id", "survey_id", "country_code", "country_name", "region_name",
+    "region_code", "year", "welfare_type", "version", "survey_acronym",
+    "module", "dimensions", "welfare_vars", "ppp_sort", "n_obs",
+    "dimensions_n_obs"
   ), ignore.order = TRUE)
   expect_identical(entry$pip_id,        "COL_2010_ECH_V01_M_V02_A_INC")
   expect_identical(entry$country_code,  "COL")
@@ -431,6 +446,10 @@ test_that("generate_release_manifest writes valid JSON with new format and retur
   expect_null(entry$vermast)
   expect_null(entry$veralt)
   expect_null(entry$available_dimensions)
+  expect_null(entry$reporting_level)
+  expect_identical(entry$n_obs, 10L)
+  expect_identical(entry$dimensions_n_obs$gender, 10L)
+  expect_identical(entry$dimensions_n_obs$area, 10L)
   expect_true(all(c("gender", "area") %in% unlist(entry$dimensions)))
   # New fields
   expect_true(all(c("welfare_lcu", "welfare_ppp_2017_01_02") %in% unlist(entry$welfare_vars)))
@@ -467,7 +486,7 @@ test_that("generate_release_manifest skips rows with NA pip_id", {
   tmp_arrow    <- withr::local_tempdir()
   tmp_manifest <- withr::local_tempdir()
 
-  dt <- make_fixture_dt(dims = c("gender"))
+  dt <- conform_manifest_fixture(make_fixture_dt(dims = c("gender")))
   write_fixture_parquet(tmp_arrow, dt, version = "v01_v02")
 
   inv_with_na <- make_fixture_inventory(list(
@@ -519,7 +538,7 @@ test_that("generate_release_manifest with set_as_current writes pointer file", {
   tmp_arrow    <- withr::local_tempdir()
   tmp_manifest <- withr::local_tempdir()
 
-  dt <- make_fixture_dt(dims = c("gender", "area"))
+  dt <- conform_manifest_fixture(make_fixture_dt(dims = c("gender", "area")))
   write_fixture_parquet(tmp_arrow, dt, version = "v01_v02")
 
   inv      <- make_fixture_inventory()
@@ -627,7 +646,7 @@ test_that("generate_release_manifest reads ppp_sort from R-attribute metadata (p
   tmp_arrow    <- withr::local_tempdir()
   tmp_manifest <- withr::local_tempdir()
 
-  dt <- make_fixture_dt_multi(dims = c("gender", "area"), ppp_suffix = "2021_01_02")
+  dt <- conform_manifest_fixture(make_fixture_dt_multi(dims = c("gender", "area"), ppp_suffix = "2021_01_02"))
   write_fixture_parquet_r_attrs(
     tmp_arrow, dt, version = "v01_v02", ppp_sort = 2021L
   )
@@ -691,6 +710,8 @@ test_that("generate_release_manifest handles multiple surveys correctly", {
     pip_id = "BOL_2012_EH_V01_M_V02_A_CON", dims = character(0),
     n_rows = 5L
   )
+  dt_col <- conform_manifest_fixture(dt_col)
+  dt_bol <- conform_manifest_fixture(dt_bol)
   write_fixture_parquet(tmp_arrow, dt_col,
     pip_id        = "COL_2010_ECH_V01_M_V02_A_INC",
     country_code  = "COL", surveyid_year = 2010L, welfare_type = "INC",
@@ -727,4 +748,196 @@ test_that("generate_release_manifest handles multiple surveys correctly", {
   col_entry <- Filter(function(s) s$country_code == "COL", manifest$entries)[[1L]]
   expect_true(all(c("gender", "area") %in% unlist(col_entry$dimensions)))
   expect_identical(col_entry$version, "v01_v02")
+})
+
+test_that("manifest publication rejects a partially missing inventory", {
+  root <- withr::local_tempdir()
+  output <- withr::local_tempdir()
+  write_fixture_parquet(root, conform_manifest_fixture(make_fixture_dt_multi(dims = character())))
+  inv <- make_fixture_inventory()
+  missing <- data.table::copy(inv)
+  missing[, pip_id := "missing-survey"]
+  inv <- data.table::rbindlist(list(inv, missing))
+  manifest <- file.path(output, "manifest_test.json")
+  pointer <- file.path(output, "current_release.json")
+  writeLines('{"old":true}', manifest)
+  writeLines('{"old_pointer":true}', pointer)
+
+  expect_error(suppressWarnings(generate_release_manifest(
+    "test", root, inv, manifest, set_as_current = TRUE
+  )))
+  expect_identical(readLines(manifest), '{"old":true}')
+  expect_identical(readLines(pointer), '{"old_pointer":true}')
+})
+
+test_that("invalid parquet never replaces manifest or pointer", {
+  root <- withr::local_tempdir()
+  output <- withr::local_tempdir()
+  write_fixture_parquet(root, make_fixture_dt(dims = "gender"))
+  manifest <- file.path(output, "manifest_test.json")
+  pointer <- file.path(output, "current_release.json")
+  writeLines('{"old":true}', manifest)
+  writeLines('{"old_pointer":true}', pointer)
+
+  expect_error(suppressWarnings(generate_release_manifest(
+    "test", root, make_fixture_inventory(), manifest, set_as_current = TRUE
+  )))
+  expect_identical(readLines(manifest), '{"old":true}')
+  expect_identical(readLines(pointer), '{"old_pointer":true}')
+})
+
+test_that("pointer failure restores the previous manifest", {
+  root <- withr::local_tempdir()
+  output <- withr::local_tempdir()
+  write_fixture_parquet(root, make_fixture_dt_multi(dims = character()))
+  manifest <- file.path(output, "manifest_test.json")
+  pointer <- file.path(output, "current_release.json")
+  writeLines('{"old":true}', manifest)
+  writeLines('{"old_pointer":true}', pointer)
+  local_mocked_bindings(
+    .validate_parquet_schema = function(path, expected = NULL) invisible(TRUE),
+    .write_current_release = function(...) stop("injected pointer failure"),
+    .package = "pipdata"
+  )
+
+  expect_error(suppressWarnings(generate_release_manifest(
+    "test", root, make_fixture_inventory(), manifest, set_as_current = TRUE
+  )), "injected pointer failure")
+  expect_identical(readLines(manifest), '{"old":true}')
+  expect_identical(readLines(pointer), '{"old_pointer":true}')
+})
+
+test_that("backup failure leaves both published files untouched and cleans staging", {
+  root <- withr::local_tempdir()
+  output <- withr::local_tempdir()
+  write_fixture_parquet(root, conform_manifest_fixture(make_fixture_dt_multi(dims = character())))
+  manifest <- file.path(output, "manifest_test.json")
+  pointer <- file.path(output, "current_release.json")
+  writeLines('{"old":true}', manifest)
+  writeLines('{"old_pointer":true}', pointer)
+  local_mocked_bindings(
+    .manifest_copy = function(from, to, overwrite = FALSE) {
+      if (basename(from) == "current_release.json") return(FALSE)
+      file.copy(from, to, overwrite = overwrite)
+    },
+    .package = "pipdata"
+  )
+
+  expect_error(suppressWarnings(generate_release_manifest(
+    "test", root, make_fixture_inventory(), manifest, set_as_current = TRUE
+  )), "Cannot back up metadata file")
+  expect_identical(readLines(manifest), '{"old":true}')
+  expect_identical(readLines(pointer), '{"old_pointer":true}')
+  expect_length(list.files(output, pattern = "^manifest-(stage|backup)-"), 0L)
+})
+
+test_that("unreadable observation counts prevent publication", {
+  root <- withr::local_tempdir()
+  output <- withr::local_tempdir()
+  write_fixture_parquet(root, conform_manifest_fixture(make_fixture_dt_multi(dims = character())))
+  manifest <- file.path(output, "manifest_test.json")
+  pointer <- file.path(output, "current_release.json")
+  writeLines('{"old":true}', manifest)
+  writeLines('{"old_pointer":true}', pointer)
+  local_mocked_bindings(
+    discover_parquet_obs_counts = function(...) {
+      list(n_obs = NA_integer_, dimensions_n_obs = integer())
+    },
+    .package = "pipdata"
+  )
+
+  expect_error(suppressWarnings(generate_release_manifest(
+    "test", root, make_fixture_inventory(), manifest, set_as_current = TRUE
+  )), "Cannot read observation counts")
+  expect_identical(readLines(manifest), '{"old":true}')
+  expect_identical(readLines(pointer), '{"old_pointer":true}')
+  expect_length(list.files(output, pattern = "^manifest-(stage|backup)-"), 0L)
+})
+
+test_that("failed pointer installation rolls back both JSON files", {
+  root <- withr::local_tempdir()
+  output <- withr::local_tempdir()
+  write_fixture_parquet(root, conform_manifest_fixture(make_fixture_dt_multi(dims = character())))
+  manifest <- file.path(output, "manifest_test.json")
+  pointer <- file.path(output, "current_release.json")
+  writeLines('{"old":true}', manifest)
+  writeLines('{"old_pointer":true}', pointer)
+  local_mocked_bindings(
+    .manifest_copy = function(from, to, overwrite = FALSE) {
+      if (grepl("manifest-stage-", from, fixed = TRUE) &&
+          basename(to) == "current_release.json") return(FALSE)
+      file.copy(from, to, overwrite = overwrite)
+    },
+    .package = "pipdata"
+  )
+  expect_error(suppressWarnings(generate_release_manifest(
+    "test", root, make_fixture_inventory(), manifest, set_as_current = TRUE
+  )), "Cannot install")
+  expect_identical(readLines(manifest), '{"old":true}')
+  expect_identical(readLines(pointer), '{"old_pointer":true}')
+})
+
+test_that("failed installation removes a newly created manifest", {
+  root <- withr::local_tempdir()
+  output <- withr::local_tempdir()
+  write_fixture_parquet(root, conform_manifest_fixture(make_fixture_dt_multi(dims = character())))
+  manifest <- file.path(output, "manifest_test.json")
+  pointer <- file.path(output, "current_release.json")
+  local_mocked_bindings(
+    .manifest_copy = function(from, to, overwrite = FALSE) {
+      if (grepl("manifest-stage-", from, fixed = TRUE) &&
+          basename(to) == "current_release.json") return(FALSE)
+      file.copy(from, to, overwrite = overwrite)
+    },
+    .package = "pipdata"
+  )
+  expect_error(suppressWarnings(generate_release_manifest(
+    "test", root, make_fixture_inventory(), manifest, set_as_current = TRUE
+  )), "Cannot install")
+  expect_false(file.exists(manifest))
+  expect_false(file.exists(pointer))
+})
+
+test_that("failed recovery retains backups and reports their location", {
+  root <- withr::local_tempdir()
+  output <- withr::local_tempdir()
+  write_fixture_parquet(root, conform_manifest_fixture(make_fixture_dt_multi(dims = character())))
+  manifest <- file.path(output, "manifest_test.json")
+  pointer <- file.path(output, "current_release.json")
+  writeLines('{"old":true}', manifest)
+  writeLines('{"old_pointer":true}', pointer)
+  local_mocked_bindings(
+    .manifest_copy = function(from, to, overwrite = FALSE) {
+      if (grepl("manifest-stage-", from, fixed = TRUE) &&
+          basename(to) == "current_release.json") return(FALSE)
+      if (grepl("manifest-backup-", from, fixed = TRUE) &&
+          basename(to) == "manifest_test.json") return(FALSE)
+      file.copy(from, to, overwrite = overwrite)
+    },
+    .package = "pipdata"
+  )
+  expect_error(suppressWarnings(generate_release_manifest(
+    "test", root, make_fixture_inventory(), manifest, set_as_current = TRUE
+  )), "Backups retained")
+  backups <- list.files(output, pattern = "^manifest-backup-", full.names = TRUE)
+  expect_length(backups, 2L)
+  expect_true(any(vapply(backups, function(x) {
+    identical(readLines(x), '{"old":true}')
+  }, logical(1))))
+})
+
+test_that("manifest reads top-level PPP metadata from the survey writer", {
+  root <- withr::local_tempdir()
+  output <- withr::local_tempdir()
+  dt <- conform_manifest_fixture(make_fixture_dt_multi(dims = character()))
+  attr(dt, "welfare_vars") <- c("welfare_lcu", "welfare_ppp_2017_01_02")
+  attr(dt, "ppp_sort") <- 2021L
+  result <- write_survey_parquet(dt, arrow_repo_path = root)
+  expect_identical(result$status, "written")
+  manifest <- file.path(output, "manifest_test.json")
+  suppressWarnings(generate_release_manifest(
+    "test", root, make_fixture_inventory(), manifest
+  ))
+  entry <- jsonlite::fromJSON(manifest, simplifyVector = FALSE)$entries[[1L]]
+  expect_identical(entry$ppp_sort, 2021L)
 })

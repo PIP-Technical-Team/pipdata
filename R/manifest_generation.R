@@ -88,6 +88,10 @@
 #' @keywords internal
 .manifest_dim_cols <- function() piptm::pip_optional_dims()
 
+.manifest_copy <- function(from, to, overwrite = FALSE) {
+  file.copy(from, to, overwrite = overwrite)
+}
+
 
 # ---------------------------------------------------------------------------
 # discover_parquet_dimensions()
@@ -378,6 +382,11 @@ generate_release_manifest <- function(release,
   if (!dir.exists(output_dir)) {
     cli::cli_abort("Output directory does not exist: {.path {output_dir}}")
   }
+  if (isTRUE(set_as_current) &&
+      normalizePath(output_path, mustWork = FALSE) ==
+        normalizePath(file.path(output_dir, "current_release.json"), mustWork = FALSE)) {
+    cli::cli_abort("Manifest and current release pointer must be different files.")
+  }
 
   # --- Filter to rows with a valid pip_id ------------------------------------
   inv <- release_inventory[!is.na(pip_id), .SD, .SDcols = required_inv_cols]
@@ -439,6 +448,8 @@ generate_release_manifest <- function(release,
       next
     }
 
+    .validate_parquet_schema(abs_path_i)
+
     # --- Dimension discovery --------------------------------------------------
     dims_i <- discover_parquet_dimensions(abs_path_i)
 
@@ -460,13 +471,27 @@ generate_release_manifest <- function(release,
     obs_counts_i     <- discover_parquet_obs_counts(abs_path_i, dim_cols = dims_i)
     n_obs_i          <- obs_counts_i$n_obs
     dimensions_n_obs_i <- obs_counts_i$dimensions_n_obs
+    if (is.na(n_obs_i)) {
+      cli::cli_abort("Cannot read observation counts from {.path {abs_path_i}}")
+    }
 
     # --- ppp_sort from Parquet schema metadata --------------------------------
     parquet_schema_i <- tryCatch(
       arrow::read_parquet(abs_path_i, as_data_frame = FALSE)$schema,
       error = function(e) NULL
     )
-    ppp_sort_i <- parquet_schema_i$metadata$r$attributes$ppp_sort
+    if (is.null(parquet_schema_i)) {
+      cli::cli_abort("Cannot read Parquet metadata from {.path {abs_path_i}}")
+    }
+    metadata_i <- parquet_schema_i$metadata
+    ppp_sort_i <- metadata_i$ppp_sort
+    if (is.null(ppp_sort_i) && !is.null(metadata_i$r)) {
+      r_metadata <- metadata_i$r
+      if (is.character(r_metadata)) {
+        r_metadata <- tryCatch(jsonlite::fromJSON(r_metadata), error = function(e) NULL)
+      }
+      ppp_sort_i <- r_metadata$attributes$ppp_sort
+    }
 
     # --- Country metadata lookup ----------------------------------------------
     cl_row <- if (!is.null(country_list))
@@ -516,9 +541,9 @@ generate_release_manifest <- function(release,
     " " = "Unreadable: {n_unreadable}"
   ))
 
-  if (n_included == 0L) {
+  if (n_included != n_total) {
     cli::cli_abort(
-      "No surveys could be included in the manifest — no Parquet files were found."
+      "Cannot publish manifest: {n_total - n_included} survey file(s) missing or unreadable."
     )
   }
 
@@ -533,24 +558,66 @@ generate_release_manifest <- function(release,
 
   manifest_json <- jsonlite::toJSON(manifest, pretty = TRUE, auto_unbox = TRUE)
 
-  # --- Write manifest file ----------------------------------------------------
-  tryCatch(
-    writeLines(manifest_json, con = output_path),
-    error = function(e) {
+  # Stage both files before touching either published JSON document.
+  staging_dir <- tempfile("manifest-stage-", tmpdir = output_dir)
+  if (!dir.create(staging_dir)) cli::cli_abort("Cannot create manifest staging directory.")
+  on.exit(unlink(staging_dir, recursive = TRUE), add = TRUE)
+  staged_manifest <- file.path(staging_dir, "manifest.json")
+  writeLines(manifest_json, con = staged_manifest)
+  targets <- output_path
+  staged <- staged_manifest
+  if (isTRUE(set_as_current)) {
+    .write_current_release(release_id = release, output_dir = staging_dir)
+    targets <- c(targets, file.path(output_dir, "current_release.json"))
+    staged <- c(staged, file.path(staging_dir, "current_release.json"))
+  }
+
+  existed <- file.exists(targets)
+  backups <- vapply(seq_along(targets), function(i) {
+    tempfile("manifest-backup-", tmpdir = output_dir)
+  }, character(1L))
+  for (i in which(existed)) {
+    if (!.manifest_copy(targets[i], backups[i], overwrite = FALSE)) {
+      unlink(backups)
+      cli::cli_abort("Cannot back up metadata file {.path {targets[i]}}")
+    }
+  }
+  retain_backups <- FALSE
+  on.exit(if (!retain_backups) unlink(backups), add = TRUE)
+  tryCatch({
+    for (i in seq_along(targets)) {
+      if (!.manifest_copy(staged[i], targets[i], overwrite = TRUE)) {
+        stop(paste("Cannot install metadata file", targets[i]))
+      }
+    }
+  }, error = function(e) {
+    failed <- character()
+    for (i in seq_along(targets)) {
+      restored <- tryCatch({
+        if (existed[i]) {
+          .manifest_copy(backups[i], targets[i], overwrite = TRUE)
+        } else {
+          !file.exists(targets[i]) || unlink(targets[i]) == 0L
+        }
+      }, error = function(e) FALSE)
+      if (!restored) failed <- c(failed, targets[i])
+    }
+    if (length(failed)) {
+      retain_backups <<- TRUE
       cli::cli_abort(c(
-        "Failed to write manifest to {.path {output_path}}",
-        "x" = conditionMessage(e)
+        "Metadata publication failed: {conditionMessage(e)}",
+        "x" = "Recovery failed for: {paste(failed, collapse = ', ')}",
+        "i" = "Backups retained at: {paste(backups[existed], collapse = ', ')}"
       ))
     }
-  )
+    stop(e)
+  })
 
   cli::cli_inform(
     c("v" = "Manifest written: {.path {output_path}} ({n_included} surveys).")
   )
-
-  # --- Optionally write current_release.json ----------------------------------
   if (isTRUE(set_as_current)) {
-    .write_current_release(release_id = release, output_dir = output_dir)
+    cli::cli_inform(c("v" = "current_release.json updated in {.path {output_dir}}"))
   }
 
   # --- Return summary ---------------------------------------------------------
@@ -593,10 +660,6 @@ generate_release_manifest <- function(release,
         "x" = conditionMessage(e)
       ))
     }
-  )
-
-  cli::cli_inform(
-    c("v" = "current_release.json updated: {.path {pointer_path}}")
   )
 
   invisible(pointer_path)
