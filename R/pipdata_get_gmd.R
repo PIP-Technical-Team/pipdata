@@ -746,9 +746,12 @@
 #'
 #' The persisted acquisition inventory has required columns `Country`
 #' (nonempty character), `Year` (nonmissing whole-number integer),
-#' `Survey_acronym`, `Vermast`, `Veralt`, `Collection`, `FileName`, and
-#' `Checksum` (nonempty character), `Module` (one of the seven recognized
+#' `Survey_acronym`, `Vermast`, `Veralt`, `Collection` and `FileName`
+#' (nonempty character), `Checksum` (character; empty when datalibweb
+#' publishes no checksum for the file), `Module` (one of the seven recognized
 #' modules), `Ext = "dta"`, and `data_available` (`"Yes"` or `"No"`). Server
+#' rows without a supported module or with another file type (documents,
+#' do-files, files with non-standard names) are dropped. Server
 #' columns beyond this schema are retained in deterministic name order. A
 #' normalized server catalog with zero rows is a load failure, not authoritative
 #' evidence that all durable acquisition state should be deleted.

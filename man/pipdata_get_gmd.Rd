@@ -63,9 +63,12 @@ assumes that a reported write failure rolled back.
 
 The persisted acquisition inventory has required columns \code{Country}
 (nonempty character), \code{Year} (nonmissing whole-number integer),
-\code{Survey_acronym}, \code{Vermast}, \code{Veralt}, \code{Collection}, \code{FileName}, and
-\code{Checksum} (nonempty character), \code{Module} (one of the seven recognized
+\code{Survey_acronym}, \code{Vermast}, \code{Veralt}, \code{Collection} and \code{FileName}
+(nonempty character), \code{Checksum} (character; empty when datalibweb
+publishes no checksum for the file), \code{Module} (one of the seven recognized
 modules), \code{Ext = "dta"}, and \code{data_available} (\code{"Yes"} or \code{"No"}). Server
+rows without a supported module or with another file type (documents,
+do-files, files with non-standard names) are dropped. Server
 columns beyond this schema are retained in deterministic name order. A
 normalized server catalog with zero rows is a load failure, not authoritative
 evidence that all durable acquisition state should be deleted.
