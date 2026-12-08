@@ -500,7 +500,16 @@
   invisible(TRUE)
 }
 
-.acquire_one_gmd <- function(candidate, local_dir, verbose) {
+# Stamp alias of the shared store of downloaded files (`dlw_data`). Validation
+# and the pipeline read every downloaded file from this alias.
+.dlw_data_alias <- "dlw"
+
+# Download one catalog file and save it in the downloads store.
+#
+# dlw only fetches the file: with `local = FALSE` it keeps its own copy in a
+# temporary folder of the session. pipdata saves the table through stamp,
+# under the lower-case file name that validation and the pipeline load.
+.acquire_one_gmd <- function(candidate, verbose) {
   candidate <- data.table::as.data.table(data.table::copy(candidate))
   if (nrow(candidate) != 1L ||
       !all(.dlw_acquisition_catalog_columns %in% names(candidate))) {
@@ -518,7 +527,7 @@
       vermast = candidate$Vermast[[1L]],
       veralt = candidate$Veralt[[1L]],
       filename = candidate$FileName[[1L]],
-      local_dir = local_dir,
+      local = FALSE,
       local_overwrite = TRUE,
       verbose = verbose
     ),
@@ -553,6 +562,51 @@
           candidate$FileName[[1L]],
           "`."
         )
+      )
+    ))
+  }
+  if (!is.data.frame(download)) {
+    return(list(
+      survey_id = survey_id,
+      FileName = candidate$FileName[[1L]],
+      success = FALSE,
+      data_available = "No",
+      failure = .new_dlw_acquisition_failure(
+        survey_id = survey_id,
+        phase = "download",
+        error_type = "dlw_not_tabular_error",
+        condition_msg = paste0(
+          "DLW did not return a table for `",
+          candidate$FileName[[1L]],
+          "`."
+        )
+      )
+    ))
+  }
+
+  artifact_id <- fs::path_ext_set(tolower(survey_id), "qs2")
+  saved <- tryCatch(
+    {
+      write_result <- pipload::pip_write(
+        x = download,
+        id = artifact_id,
+        alias = .dlw_data_alias,
+        verbose = verbose
+      )
+      .validate_pip_write_result(write_result, artifact_id)
+    },
+    error = function(e) e
+  )
+  if (inherits(saved, "condition")) {
+    return(list(
+      survey_id = survey_id,
+      FileName = candidate$FileName[[1L]],
+      success = FALSE,
+      data_available = "No",
+      failure = .new_dlw_acquisition_failure(
+        survey_id = survey_id,
+        phase = "save",
+        condition = saved
       )
     ))
   }
@@ -755,6 +809,13 @@
 #' columns beyond this schema are retained in deterministic name order. A
 #' normalized server catalog with zero rows is a load failure, not authoritative
 #' evidence that all durable acquisition state should be deleted.
+#'
+#' Each downloaded file is fetched with [dlw::dlw_get_gmd()] and saved by
+#' pipdata through [pipload::pip_write()] in the stamp alias `"dlw"` (the
+#' `dlw_data` folder), under the lower-case file name with extension `qs2`.
+#' This is the layout that validation and the pipeline load. A file that
+#' cannot be saved is a failure of phase `"save"` and stays `"No"` in the
+#' inventory.
 #'
 #' Logging is unconditional. `dlw_acquisition_inf` entries include an attempt
 #' boundary, lifecycle and failure entries, and an exact completion summary.
@@ -1317,7 +1378,7 @@ pipdata_get_gmd <- function(
   worker_results <- lapply(seq_len(nrow(candidates)), function(index) {
     candidate <- candidates[index]
     result <- tryCatch(
-      .acquire_one_gmd(candidate, pip_folders$dlw_data, verbose),
+      .acquire_one_gmd(candidate, verbose),
       error = function(e) {
         survey_id <- .dlw_survey_id(candidate$FileName[[1L]])
         list(

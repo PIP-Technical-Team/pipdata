@@ -73,6 +73,13 @@ columns beyond this schema are retained in deterministic name order. A
 normalized server catalog with zero rows is a load failure, not authoritative
 evidence that all durable acquisition state should be deleted.
 
+Each downloaded file is fetched with \code{\link[dlw:dlw_get_gmd]{dlw::dlw_get_gmd()}} and saved by
+pipdata through \code{\link[pipload:pip_write]{pipload::pip_write()}} in the stamp alias \code{"dlw"} (the
+\code{dlw_data} folder), under the lower-case file name with extension \code{qs2}.
+This is the layout that validation and the pipeline load. A file that
+cannot be saved is a failure of phase \code{"save"} and stays \code{"No"} in the
+inventory.
+
 Logging is unconditional. \code{dlw_acquisition_inf} entries include an attempt
 boundary, lifecycle and failure entries, and an exact completion summary.
 }

@@ -495,6 +495,7 @@ make_acquisition_candidate <- function(
 
 test_that("one-survey worker forces the exact catalog file download", {
   observed <- NULL
+  saved <- NULL
   testthat::local_mocked_bindings(
     dlw_get_gmd = function(...) {
       observed <<- list(...)
@@ -502,10 +503,16 @@ test_that("one-survey worker forces the exact catalog file download", {
     },
     .package = "dlw"
   )
+  testthat::local_mocked_bindings(
+    pip_write = function(x, id, alias, ...) {
+      saved <<- list(x = x, id = id, alias = alias)
+      list(version_id = "v1")
+    },
+    .package = "pipload"
+  )
 
   result <- .acquire_one_gmd(
     make_acquisition_candidate(),
-    local_dir = "local-dlw",
     verbose = FALSE
   )
 
@@ -519,10 +526,71 @@ test_that("one-survey worker forces the exact catalog file download", {
   expect_identical(observed$vermast, "01")
   expect_identical(observed$veralt, "02")
   expect_identical(observed$filename, "BOL_2020_EH.dta")
-  expect_identical(observed$local_dir, "local-dlw")
+  # dlw only fetches; pipdata saves the table in the downloads store.
+  expect_null(observed$local_dir)
+  expect_identical(observed$local, FALSE)
   expect_identical(observed$local_overwrite, TRUE)
   expect_identical(observed$verbose, FALSE)
   expect_false(has_raw_condition(result))
+
+  # Saved through stamp under the lower-case name that validation loads.
+  expect_identical(as.character(saved$id), "bol_2020_eh.qs2")
+  expect_identical(saved$alias, "dlw")
+  expect_identical(saved$x, data.table::data.table(value = 1L))
+})
+
+test_that("one-survey worker reports a download it could not save", {
+  testthat::local_mocked_bindings(
+    dlw_get_gmd = function(...) data.table::data.table(value = 1L),
+    .package = "dlw"
+  )
+  testthat::local_mocked_bindings(
+    pip_write = function(...) {
+      rlang::abort("store is read-only", class = "store_write_error")
+    },
+    .package = "pipload"
+  )
+  failed_save <- .acquire_one_gmd(make_acquisition_candidate(), FALSE)
+
+  expect_false(failed_save$success)
+  expect_identical(failed_save$data_available, "No")
+  expect_identical(failed_save$failure$phase, "save")
+  expect_identical(failed_save$failure$error_type, "store_write_error")
+  expect_identical(failed_save$failure$condition_msg, "store is read-only")
+  expect_false(has_raw_condition(failed_save))
+
+  # A save that returns no version is not a saved download.
+  testthat::local_mocked_bindings(
+    pip_write = function(...) list(),
+    .package = "pipload"
+  )
+  no_version <- .acquire_one_gmd(make_acquisition_candidate(), FALSE)
+
+  expect_false(no_version$success)
+  expect_identical(no_version$failure$phase, "save")
+  expect_identical(no_version$failure$error_type, "pipdata_persistence_error")
+})
+
+test_that("one-survey worker rejects a download that is not a table", {
+  saves <- 0L
+  testthat::local_mocked_bindings(
+    dlw_get_gmd = function(...) "path/to/a/pinned/file.zip",
+    .package = "dlw"
+  )
+  testthat::local_mocked_bindings(
+    pip_write = function(...) {
+      saves <<- saves + 1L
+      list(version_id = "v1")
+    },
+    .package = "pipload"
+  )
+  result <- .acquire_one_gmd(make_acquisition_candidate(), FALSE)
+
+  expect_false(result$success)
+  expect_identical(result$data_available, "No")
+  expect_identical(result$failure$phase, "download")
+  expect_identical(result$failure$error_type, "dlw_not_tabular_error")
+  expect_identical(saves, 0L)
 })
 
 test_that("one-survey worker rejects ambiguous and failed downloads compactly", {
@@ -535,7 +603,7 @@ test_that("one-survey worker rejects ambiguous and failed downloads compactly", 
     dlw_get_gmd = function(...) ambiguous,
     .package = "dlw"
   )
-  ambiguous_result <- .acquire_one_gmd(candidate, tempdir(), TRUE)
+  ambiguous_result <- .acquire_one_gmd(candidate, TRUE)
 
   expect_false(ambiguous_result$success)
   expect_identical(ambiguous_result$data_available, "No")
@@ -552,7 +620,7 @@ test_that("one-survey worker rejects ambiguous and failed downloads compactly", 
     },
     .package = "dlw"
   )
-  failed_result <- .acquire_one_gmd(candidate, tempdir(), TRUE)
+  failed_result <- .acquire_one_gmd(candidate, TRUE)
 
   expect_false(failed_result$success)
   expect_identical(failed_result$failure$error_type, "dlw_network_error")
@@ -571,7 +639,7 @@ test_that("one-survey worker does not catch interrupts", {
   )
 
   observed <- tryCatch(
-    .acquire_one_gmd(make_acquisition_candidate(), tempdir(), FALSE),
+    .acquire_one_gmd(make_acquisition_candidate(), FALSE),
     interrupt = function(e) e
   )
 
@@ -728,7 +796,7 @@ test_that("acquisition orchestrator isolates siblings and persists once", {
       data.table::copy(prior)
     },
     .load_dlw_acquisition_server_catalog = function() data.table::copy(server),
-    .acquire_one_gmd = function(candidate, local_dir, verbose) {
+    .acquire_one_gmd = function(candidate, verbose) {
       expect_identical(verbose, FALSE)
       survey_id <- fs::path_ext_remove(candidate$FileName[[1L]])
       if (identical(survey_id, "ZWE_2021_PICES")) {
@@ -1102,7 +1170,7 @@ test_that("changed checksums reach forced replacement and cached results fail", 
     },
     .package = "dlw"
   )
-  result <- .acquire_one_gmd(candidate, tempdir(), verbose = FALSE)
+  result <- .acquire_one_gmd(candidate, verbose = FALSE)
 
   expect_identical(calls, 1L)
   expect_false(result$success)
