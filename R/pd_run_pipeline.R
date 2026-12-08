@@ -474,6 +474,13 @@ pd_run_pipeline <- function(
     inv <- pipload::load_gmd_valid_inv(verbose = arguments$verbose)
   }
   inv <- .filter_completed_dlw_validation_inventory(inv)
+  # A session that did not run the download or validation function first has
+  # no store registered for the price-adjusted surveys. Register it here when
+  # the pipeline folder is known; stores already registered are left alone.
+  main_dir <- getOption("pipfun.main_dir")
+  if (is.character(main_dir) && length(main_dir) == 1L && dir.exists(main_dir)) {
+    .pd_register_pipeline_stores(main_dir, only_missing = TRUE)
+  }
   context <- pd_dependency_context()
   preliminary_master <- pipload::load_pip_master_inventory(
     verbose = arguments$verbose

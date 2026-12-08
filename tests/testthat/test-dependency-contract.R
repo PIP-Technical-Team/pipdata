@@ -19,3 +19,84 @@ test_that("scope includes release identity roots and namespace", {
   c <- pd_dependency_context("r1", "PROD", "C:/repo", "a")
   expect_length(unique(c(a$scope_id, b$scope_id, c$scope_id)), 3L)
 })
+
+test_that("context takes the release from pipfun when no option is set", {
+  withr::local_options(
+    pipfun.working_release = NULL,
+    pipfun.identity = NULL
+  )
+  local_mocked_bindings(
+    st_alias_list = function() data.frame(alias = character(), root = character(),
+                                          state_dir = character(), stamp_path = character()),
+    .package = "stamp"
+  )
+  # pipfun hands the working release to its caller by assigning it there.
+  local_mocked_bindings(
+    get_wrk_release = function(name = "wrk_release", verbose = TRUE) {
+      assign(
+        name,
+        list(release = 20261207L, identity = "TEST", ppp = 2021),
+        envir = parent.frame()
+      )
+    },
+    .package = "pipfun"
+  )
+
+  context <- pd_dependency_context(main_dir = "C:/repo", namespace = "a")
+  expect_identical(context$release, "20261207")
+  expect_identical(context$identity, "TEST")
+
+  # An option still wins over pipfun's working release.
+  withr::local_options(
+    pipfun.working_release = "20200101",
+    pipfun.identity = "INT"
+  )
+  from_options <- pd_dependency_context(main_dir = "C:/repo", namespace = "a")
+  expect_identical(from_options$release, "20200101")
+  expect_identical(from_options$identity, "INT")
+})
+
+test_that("context still fails when no release is set anywhere", {
+  withr::local_options(
+    pipfun.working_release = NULL,
+    pipfun.identity = NULL
+  )
+  local_mocked_bindings(
+    get_wrk_release = function(...) {
+      rlang::abort("Working release has not been set up")
+    },
+    .package = "pipfun"
+  )
+  expect_error(
+    pd_dependency_context(main_dir = "C:/repo", namespace = "a"),
+    class = "pipdata_dependency_context_error"
+  )
+})
+
+test_that("pipeline stores are registered, and only the missing ones on request", {
+  registered <- character()
+  local_mocked_bindings(
+    st_init = function(root, alias, ...) {
+      registered <<- c(registered, stats::setNames(as.character(root), alias))
+      invisible(NULL)
+    },
+    st_alias_list = function() data.frame(alias = c("pip", "piplog")),
+    .package = "stamp"
+  )
+
+  .pd_register_pipeline_stores("C:/repo")
+  expect_identical(
+    registered,
+    c(
+      pip_deflated = "C:/repo/pip_repository/pip_deflated",
+      piplog       = "C:/repo/pip_repository/pip_logs"
+    )
+  )
+
+  registered <- character()
+  .pd_register_pipeline_stores("C:/repo", only_missing = TRUE)
+  expect_identical(
+    registered,
+    c(pip_deflated = "C:/repo/pip_repository/pip_deflated")
+  )
+})
