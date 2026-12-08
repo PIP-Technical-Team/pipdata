@@ -119,9 +119,12 @@ and compared with canonical prior and intended content. The result never
 assumes that a reported write failure rolled back.</p>
 <p>The persisted acquisition inventory has required columns <code>Country</code>
 (nonempty character), <code>Year</code> (nonmissing whole-number integer),
-<code>Survey_acronym</code>, <code>Vermast</code>, <code>Veralt</code>, <code>Collection</code>, <code>FileName</code>, and
-<code>Checksum</code> (nonempty character), <code>Module</code> (one of the seven recognized
+<code>Survey_acronym</code>, <code>Vermast</code>, <code>Veralt</code>, <code>Collection</code> and <code>FileName</code>
+(nonempty character), <code>Checksum</code> (character; empty when datalibweb
+publishes no checksum for the file), <code>Module</code> (one of the seven recognized
 modules), <code>Ext = "dta"</code>, and <code>data_available</code> (<code>"Yes"</code> or <code>"No"</code>). Server
+rows without a supported module or with another file type (documents,
+do-files, files with non-standard names) are dropped. Server
 columns beyond this schema are retained in deterministic name order. A
 normalized server catalog with zero rows is a load failure, not authoritative
 evidence that all durable acquisition state should be deleted.</p>
