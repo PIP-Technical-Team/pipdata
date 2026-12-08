@@ -65,7 +65,8 @@ clean, metadata, and deflate execution.</p>
 <span>  check_missing <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  release <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  identity <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  verbose <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"pipdata.verbose"</span>, default <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span>  verbose <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"pipdata.verbose"</span>, default <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span>,</span>
+<span>  countries <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -107,6 +108,13 @@ not an operational default, and aborts before setup.</p></dd>
 <dd><p>Logical. Controls verbosity of downstream
 <code><a href="https://pip-technical-team.github.io/pipload/reference/pip_write.html" class="external-link">pipload::pip_write()</a></code> calls. Default:
 <code>getOption("pipdata.verbose", default = TRUE)</code>.</p></dd>
+
+
+<dt id="arg-countries">countries<a class="anchor" aria-label="anchor" href="#arg-countries"></a></dt>
+<dd><p><code>NULL</code> (default) for every country, or a character vector
+of three-letter country codes. With codes, acquisition and validation
+work only on the files of those countries and keep the inventory rows of
+every other country as they are.</p></dd>
 
 </dl></div>
     <div class="section level2">

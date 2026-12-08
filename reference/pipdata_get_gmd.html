@@ -61,7 +61,8 @@ validation layer also recognize <code>"ASPIRE"</code> and <code>"L"</code>.</p>
     <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">pipdata_get_gmd</span><span class="op">(</span></span>
 <span>  inv_gmd_list <span class="op">=</span> <span class="st">"dlw_gmd_inv"</span>,</span>
 <span>  check_missing <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  verbose <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"pipdata.verbose"</span>, default <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span>  verbose <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">getOption</a></span><span class="op">(</span><span class="st">"pipdata.verbose"</span>, default <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span>,</span>
+<span>  countries <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -83,6 +84,14 @@ rows when <code>TRUE</code>. Default <code>TRUE</code>.</p></dd>
 <dd><p>Logical. Controls verbosity of downstream
 <code><a href="https://pip-technical-team.github.io/pipload/reference/pip_write.html" class="external-link">pipload::pip_write()</a></code> calls. Default:
 <code>getOption("pipdata.verbose", default = TRUE)</code>.</p></dd>
+
+
+<dt id="arg-countries">countries<a class="anchor" aria-label="anchor" href="#arg-countries"></a></dt>
+<dd><p><code>NULL</code> (default) for every country, or a character vector
+of three-letter country codes, for example <code>"COL"</code> or <code>c("COL", "PRY")</code>.
+With codes, only the files of those countries are compared, downloaded
+and updated in the inventory; the inventory rows of every other country
+are kept as they are.</p></dd>
 
 </dl></div>
     <div class="section level2">
@@ -128,6 +137,12 @@ do-files, files with non-standard names) are dropped. Server
 columns beyond this schema are retained in deterministic name order. A
 normalized server catalog with zero rows is a load failure, not authoritative
 evidence that all durable acquisition state should be deleted.</p>
+<p>Each downloaded file is fetched with <code><a href="https://worldbank.github.io/dlw/reference/dlw_get_gmd.html" class="external-link">dlw::dlw_get_gmd()</a></code> and saved by
+pipdata through <code><a href="https://pip-technical-team.github.io/pipload/reference/pip_write.html" class="external-link">pipload::pip_write()</a></code> in the stamp alias <code>"dlw"</code> (the
+<code>dlw_data</code> folder), under the lower-case file name with extension <code>qs2</code>.
+This is the layout that validation and the pipeline load. A file that
+cannot be saved is a failure of phase <code>"save"</code> and stays <code>"No"</code> in the
+inventory.</p>
 <p>Logging is unconditional. <code>dlw_acquisition_inf</code> entries include an attempt
 boundary, lifecycle and failure entries, and an exact completion summary.</p>
     </div>
@@ -150,6 +165,9 @@ failed or partial result; interrupts are not converted.</p>
 <span class="r-in"><span>  inv_gmd_list <span class="op">=</span> <span class="st">"dlw_gmd_inv"</span>,</span></span>
 <span class="r-in"><span>  check_missing <span class="op">=</span> <span class="cn">TRUE</span></span></span>
 <span class="r-in"><span><span class="op">)</span></span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># One country only</span></span></span>
+<span class="r-in"><span><span class="fu">pipdata_get_gmd</span><span class="op">(</span>countries <span class="op">=</span> <span class="st">"COL"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="op">}</span> <span class="co"># }</span></span></span>
 </code></pre></div>
     </div>

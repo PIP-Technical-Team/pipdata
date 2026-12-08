@@ -17,7 +17,8 @@ pipdata_dlw_process(
   check_missing = TRUE,
   release = NULL,
   identity = NULL,
-  verbose = getOption("pipdata.verbose", default = TRUE)
+  verbose = getOption("pipdata.verbose", default = TRUE),
+  countries = NULL
 )
 ```
 
@@ -58,6 +59,13 @@ pipdata_dlw_process(
   Logical. Controls verbosity of downstream
   [`pipload::pip_write()`](https://pip-technical-team.github.io/pipload/reference/pip_write.html)
   calls. Default: `getOption("pipdata.verbose", default = TRUE)`.
+
+- countries:
+
+  `NULL` (default) for every country, or a character vector of
+  three-letter country codes. With codes, acquisition and validation
+  work only on the files of those countries and keep the inventory rows
+  of every other country as they are.
 
 ## Value
 

@@ -13,7 +13,8 @@ only the five modules `"ALL"`, `"GROUP"`, `"HIST"`, `"GPWG"`, and
 pipdata_get_gmd(
   inv_gmd_list = "dlw_gmd_inv",
   check_missing = TRUE,
-  verbose = getOption("pipdata.verbose", default = TRUE)
+  verbose = getOption("pipdata.verbose", default = TRUE),
+  countries = NULL
 )
 ```
 
@@ -34,6 +35,14 @@ pipdata_get_gmd(
   Logical. Controls verbosity of downstream
   [`pipload::pip_write()`](https://pip-technical-team.github.io/pipload/reference/pip_write.html)
   calls. Default: `getOption("pipdata.verbose", default = TRUE)`.
+
+- countries:
+
+  `NULL` (default) for every country, or a character vector of
+  three-letter country codes, for example `"COL"` or `c("COL", "PRY")`.
+  With codes, only the files of those countries are compared, downloaded
+  and updated in the inventory; the inventory rows of every other
+  country are kept as they are.
 
 ## Value
 
@@ -86,6 +95,15 @@ order. A normalized server catalog with zero rows is a load failure, not
 authoritative evidence that all durable acquisition state should be
 deleted.
 
+Each downloaded file is fetched with
+[`dlw::dlw_get_gmd()`](https://worldbank.github.io/dlw/reference/dlw_get_gmd.html)
+and saved by pipdata through
+[`pipload::pip_write()`](https://pip-technical-team.github.io/pipload/reference/pip_write.html)
+in the stamp alias `"dlw"` (the `dlw_data` folder), under the lower-case
+file name with extension `qs2`. This is the layout that validation and
+the pipeline load. A file that cannot be saved is a failure of phase
+`"save"` and stays `"No"` in the inventory.
+
 Logging is unconditional. `dlw_acquisition_inf` entries include an
 attempt boundary, lifecycle and failure entries, and an exact completion
 summary.
@@ -111,5 +129,8 @@ pipdata_get_gmd(
   inv_gmd_list = "dlw_gmd_inv",
   check_missing = TRUE
 )
+
+# One country only
+pipdata_get_gmd(countries = "COL")
 } # }
 ```

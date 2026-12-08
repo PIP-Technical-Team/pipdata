@@ -10,7 +10,10 @@ invalid data is a completed validation, not an execution failure.
 ## Usage
 
 ``` r
-pipdata_validate_gmd(verbose = getOption("pipdata.verbose", default = TRUE))
+pipdata_validate_gmd(
+  verbose = getOption("pipdata.verbose", default = TRUE),
+  countries = NULL
+)
 ```
 
 ## Arguments
@@ -20,6 +23,13 @@ pipdata_validate_gmd(verbose = getOption("pipdata.verbose", default = TRUE))
   Logical scalar. Controls verbosity of downstream I/O calls (including
   [`pipload::pip_write()`](https://pip-technical-team.github.io/pipload/reference/pip_write.html)).
   Default: `getOption("pipdata.verbose", default = TRUE)`.
+
+- countries:
+
+  `NULL` (default) for every country, or a character vector of
+  three-letter country codes. With codes, only the downloaded files of
+  those countries are validated; the validation records of every other
+  country are kept as they are.
 
 ## Value
 
