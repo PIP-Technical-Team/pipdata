@@ -50,6 +50,68 @@ test_that("skip non-blank data yields no error", {
   expect_false(any(result$type == "error"))
 })
 
+test_that("num.violations is integer whether or not every check passes", {
+  withr::defer(cleanup_env())
+
+  cleanup_env()
+  passing <- dlw_validation_engine(make_skip_data(), "test_all_pass", "skip")
+  expect_true(all(passing$type == "success"))
+  expect_type(pd_env_get("validation_report")$num.violations, "integer")
+
+  cleanup_env()
+  failing <- dlw_validation_engine(make_empty_data(), "test_one_fails", "skip")
+  expect_true(any(failing$type == "error"))
+  expect_type(pd_env_get("validation_report")$num.violations, "integer")
+})
+
+test_that("reports of an all-pass survey and a failing survey can be combined", {
+  withr::defer(cleanup_env())
+  cleanup_env()
+
+  # The all-pass survey comes first, as in a real run: its report rows are
+  # taken before any survey with a violation count has been seen.
+  dlw_validation_engine(make_skip_data(), "AAA_2000_SVY_V01_M_V01_A_GMD_ALL", "skip")
+  first <- .validation_report_for_survey("AAA_2000_SVY_V01_M_V01_A_GMD_ALL")
+  dlw_validation_engine(make_empty_data(), "BBB_2001_SVY_V01_M_V01_A_GMD_ALL", "skip")
+  second <- .validation_report_for_survey("BBB_2001_SVY_V01_M_V01_A_GMD_ALL")
+
+  merged <- .merge_dlw_validation_report_list(list(first, second))
+  expect_identical(nrow(merged), nrow(first) + nrow(second))
+  expect_type(merged$num.violations, "integer")
+})
+
+test_that("a check that runs twice on one variable counts once, as in the report", {
+  withr::defer(cleanup_env())
+  cleanup_env()
+
+  # `welfare_type` matches the numeric pattern "^welfare" and the character
+  # pattern "type$" of the group module, so its missing-value checks run twice.
+  survey_id <- "AAA_1991_SVY_V01_M_V01_A_GMD_GROUP"
+  grouped <- data.table::data.table(
+    weight       = rep(0.1, 10L),
+    welfare      = seq(10, 100, by = 10),
+    urban        = rep(c(0, 1), each = 5L),
+    gd_type      = "T01",
+    welfare_type = "C",
+    code         = "AAA"
+  )
+  engine_result <- suppressWarnings(
+    dlw_validation_engine(grouped, survey_id, "group")
+  )
+  record <- pd_env_get("validation_report")
+  repeated <- record[
+    ,
+    .N,
+    by = .(description = as.character(description), message, type)
+  ][N > 1L]
+  expect_gt(nrow(repeated), 0L)
+  expect_lt(nrow(engine_result), nrow(record))
+
+  report <- .validation_report_for_survey(survey_id)
+  expect_identical(nrow(report), nrow(engine_result))
+  expect_identical(sort(report$type), sort(engine_result$type))
+})
+
 fixtures_path <- function(name) {
   file.path(testthat::test_path(), paste0("fixtures/", name, ".rds"))
 }
