@@ -465,3 +465,89 @@ test_that("dlw_gmd_list validates its ID before any storage operation", {
   expect_error(dlw_gmd_list(""), class = "pipdata_dlw_argument_error")
   expect_false(touched)
 })
+
+test_that("server catalog rows that are not survey files are dropped", {
+  # datalibweb lists documents and data files with non-standard names next to
+  # the survey files. They carry no module.
+  not_survey_files <- data.table::data.table(
+    Country = "GLOBAL",
+    Year = 2020L,
+    Survey_acronym = NA_character_,
+    Vermast = NA_character_,
+    Veralt = NA_character_,
+    Module = NA_character_,
+    Collection = NA_character_,
+    FileName = c("Technical_note.pdf", "CPS_2020_ind.dta"),
+    Checksum = c("document-checksum", "cps-checksum"),
+    Ext = c("pdf", "dta"),
+    server_note = "not a survey file"
+  )
+  catalog <- data.table::rbindlist(
+    list(make_dlw_catalog(), not_survey_files),
+    use.names = TRUE
+  )
+
+  normalized <- .normalize_dlw_acquisition_catalog(catalog, source = "server")
+
+  expect_equal(
+    normalized,
+    .normalize_dlw_acquisition_catalog(make_dlw_catalog(), source = "server")
+  )
+})
+
+test_that("a local inventory row without a module is refused", {
+  prior <- make_dlw_prior_inventory()
+  prior[1L, Module := NA_character_]
+
+  expect_error(
+    .normalize_dlw_acquisition_catalog(prior, source = "local"),
+    class = "pipdata_dlw_catalog_schema_error"
+  )
+})
+
+test_that("files without a checksum are kept and matched by name", {
+  server <- make_dlw_catalog()
+  server[FileName == "BOL_2020_EH.dta", Checksum := ""]
+  server[FileName == "ZWE_2021_PICES.dta", Checksum := NA_character_]
+
+  normalized <- .normalize_dlw_acquisition_catalog(server, source = "server")
+
+  expect_equal(nrow(normalized), 7L)
+  expect_identical(
+    normalized[
+      FileName %in% c("BOL_2020_EH.dta", "ZWE_2021_PICES.dta")
+    ]$Checksum,
+    c("", "")
+  )
+
+  # Downloaded before and still without a checksum: not downloaded again.
+  # Never downloaded: selected.
+  prior <- data.table::copy(server[FileName == "BOL_2020_EH.dta"])
+  prior[, data_available := "Yes"]
+  candidates <- .select_dlw_acquisition_candidates(
+    server = server,
+    prior = prior,
+    check_missing = TRUE
+  )
+
+  expect_false("BOL_2020_EH.dta" %in% candidates$FileName)
+  expect_true("ZWE_2021_PICES.dta" %in% candidates$FileName)
+
+  # datalibweb later publishes a checksum for the file: downloaded again.
+  candidates <- .select_dlw_acquisition_candidates(
+    server = make_dlw_catalog(),
+    prior = prior,
+    check_missing = TRUE
+  )
+
+  expect_true("BOL_2020_EH.dta" %in% candidates$FileName)
+})
+
+test_that("validation inventory accepts a file without a checksum", {
+  completed <- make_compare_validation_inventory()
+  completed[, Checksum := ""]
+
+  normalized <- .normalize_dlw_validation_inventory(completed)
+
+  expect_identical(normalized$Checksum, "")
+})

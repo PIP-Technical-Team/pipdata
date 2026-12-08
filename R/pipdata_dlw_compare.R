@@ -63,18 +63,18 @@
 
   catalog[, Module := normalize_character(Module, "Module")]
   catalog[, Ext := tolower(normalize_character(Ext, "Ext"))]
-  if (anyNA(catalog$Module) || any(!nzchar(catalog$Module)) ||
-      anyNA(catalog$Ext) || any(!nzchar(catalog$Ext))) {
-    .abort_dlw_acquisition_schema(
-      "Acquisition catalog module and extension values cannot be empty."
-    )
-  }
   if (identical(source, "server")) {
+    # datalibweb also lists documents, do-files and data files whose names do
+    # not follow the survey naming rule. Those rows have no module. They are
+    # not survey files, so they are dropped here with every other unsupported
+    # row. `%in%` counts a missing value as "not supported".
     catalog <- catalog[
-      Module %in% .dlw_acquisition_modules & Ext == "dta"
+      Module %in% .dlw_acquisition_modules & Ext %in% "dta"
     ]
-  } else if (any(!catalog$Module %in% .dlw_acquisition_modules) ||
-      any(catalog$Ext != "dta")) {
+  } else if (!all(catalog$Module %in% .dlw_acquisition_modules) ||
+      !all(catalog$Ext %in% "dta")) {
+    # The local inventory is written by this package, so a row with no
+    # module, an unsupported module or another file type is a real fault.
     .abort_dlw_acquisition_schema(
       "Local acquisition rows require a supported module and `dta` extension."
     )
@@ -118,7 +118,12 @@
   }
   catalog[, Year := as.integer(numeric_year)]
 
-  nonempty_columns <- setdiff(character_columns, "Ext")
+  # datalibweb publishes no checksum for some survey files. Keep those rows
+  # with an empty checksum. Files are matched by name and checksum, so such a
+  # file is downloaded once and not again while its checksum stays empty.
+  catalog[is.na(Checksum), Checksum := ""]
+
+  nonempty_columns <- setdiff(character_columns, c("Ext", "Checksum"))
   malformed <- vapply(nonempty_columns, function(column) {
     anyNA(catalog[[column]]) || any(!nzchar(catalog[[column]]))
   }, logical(1))
@@ -477,9 +482,17 @@
     data.table::set(
       inventory,
       j = column,
-      value = normalize_character(inventory[[column]], column)
+      value = normalize_character(
+        inventory[[column]],
+        column,
+        # An empty checksum is valid: datalibweb publishes none for some
+        # survey files (see `.normalize_dlw_acquisition_catalog()`).
+        allow_empty = identical(column, "Checksum")
+      )
     )
   }
+  inventory[is.na(Checksum), Checksum := ""]
+
   normalize_integer <- function(value, name, positive = FALSE) {
     if (!is.integer(value) && !is.numeric(value)) {
       .abort_dlw_validation_inventory_schema(paste0(
