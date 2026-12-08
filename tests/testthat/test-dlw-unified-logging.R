@@ -202,11 +202,17 @@ test_that("acquisition reconciles persistence results without a version", {
     .package = "pipfun"
   )
   testthat::local_mocked_bindings(
-    dlw_get_gmd = function(...) invisible(TRUE),
+    dlw_get_gmd = function(...) data.table::data.table(value = 1L),
     .package = "dlw"
   )
   testthat::local_mocked_bindings(
-    pip_write = function(...) list(version_id = NULL, skipped = FALSE),
+    # The downloaded survey is saved; the inventory save returns no version.
+    pip_write = function(x, id, alias, ...) {
+      if (identical(alias, "dlw")) {
+        return(list(version_id = "survey-v1"))
+      }
+      list(version_id = NULL, skipped = FALSE)
+    },
     .package = "pipload"
   )
 

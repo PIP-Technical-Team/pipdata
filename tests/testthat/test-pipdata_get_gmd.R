@@ -711,7 +711,8 @@ test_that("pipdata_get_gmd retains exact public formals and defaults", {
     as.pairlist(alist(
       inv_gmd_list = "dlw_gmd_inv",
       check_missing = TRUE,
-      verbose = getOption("pipdata.verbose", default = TRUE)
+      verbose = getOption("pipdata.verbose", default = TRUE),
+      countries = NULL
     ))
   )
 })
@@ -1175,4 +1176,148 @@ test_that("changed checksums reach forced replacement and cached results fail", 
   expect_identical(calls, 1L)
   expect_false(result$success)
   expect_identical(result$data_available, "No")
+})
+
+test_that("a country scope downloads only that country and keeps other rows", {
+  downloaded <- character()
+  persisted <- NULL
+  # Both countries have a file that is not downloaded yet. The catalog also
+  # lists a second ZWE file that the inventory does not know.
+  prior <- data.table::rbindlist(list(
+    make_acquisition_candidate(),
+    make_acquisition_candidate("ZWE_2021_PICES.dta", "checksum-2")[, `:=`(
+      Country = "ZWE",
+      Year = 2021L,
+      Survey_acronym = "PICES"
+    )]
+  ))
+  server <- data.table::rbindlist(list(
+    prior,
+    make_acquisition_candidate("ZWE_2022_PICES.dta", "checksum-3")[, `:=`(
+      Country = "ZWE",
+      Year = 2022L,
+      Survey_acronym = "PICES"
+    )]
+  ))
+  server[, data_available := NULL]
+
+  testthat::local_mocked_bindings(
+    get_wrk_release = function(...) invisible(TRUE),
+    get_pip_folders = function(...) list(
+      dlw_data = tempdir(),
+      dlw_inventory = tempdir()
+    ),
+    log_info = function(...) invisible(TRUE),
+    log_error = function(...) invisible(TRUE),
+    .package = "pipfun"
+  )
+  testthat::local_mocked_bindings(
+    check_directory = function(...) invisible(TRUE),
+    .reload_dlw_acquisition_inventory_state = function(...) list(
+      state = "present",
+      value = data.table::copy(prior),
+      version_id = "version-1"
+    ),
+    .load_dlw_acquisition_server_catalog = function() data.table::copy(server),
+    .acquire_one_gmd = function(candidate, verbose) {
+      downloaded <<- c(downloaded, candidate$FileName[[1L]])
+      list(
+        survey_id = fs::path_ext_remove(candidate$FileName[[1L]]),
+        FileName = candidate$FileName[[1L]],
+        success = TRUE,
+        data_available = "Yes",
+        failure = .new_dlw_acquisition_failure()
+      )
+    },
+    .persist_dlw_acquisition_inventory = function(
+        intended,
+        prior,
+        id,
+        verbose,
+        prior_version_id = NA_character_
+    ) {
+      persisted <<- data.table::copy(intended)
+      list(
+        value = intended,
+        fact = .new_dlw_acquisition_artifact_fact(
+          id = id,
+          alias = "dlw_inv",
+          attempted = TRUE,
+          success = TRUE,
+          trustworthy = TRUE,
+          version_id = "version-2",
+          skipped = FALSE,
+          reconciled = FALSE
+        )
+      )
+    },
+    .dlw_acquisition_latest_version = function(...) "version-1",
+    .package = "pipdata"
+  )
+
+  result <- pipdata_get_gmd(verbose = FALSE, countries = "bol")
+
+  expect_identical(downloaded, "BOL_2020_EH.dta")
+  expect_identical(result$outcome, "success")
+  expect_identical(result$summary$n_total, 1L)
+  expect_identical(result$summary$n_success, 1L)
+
+  # The other country is untouched: its row stays "No" and its new catalog
+  # file is not added.
+  data.table::setorder(persisted, FileName)
+  expect_identical(
+    persisted$FileName,
+    c("BOL_2020_EH.dta", "ZWE_2021_PICES.dta")
+  )
+  expect_identical(persisted$data_available, c("Yes", "No"))
+})
+
+test_that("a country scope with no files of that country does no work", {
+  prior <- make_acquisition_candidate()
+  server <- data.table::copy(prior)
+  server[, data_available := NULL]
+  downloads <- 0L
+
+  testthat::local_mocked_bindings(
+    get_wrk_release = function(...) invisible(TRUE),
+    get_pip_folders = function(...) list(
+      dlw_data = tempdir(),
+      dlw_inventory = tempdir()
+    ),
+    log_info = function(...) invisible(TRUE),
+    log_error = function(...) invisible(TRUE),
+    .package = "pipfun"
+  )
+  testthat::local_mocked_bindings(
+    check_directory = function(...) invisible(TRUE),
+    .reload_dlw_acquisition_inventory_state = function(...) list(
+      state = "present",
+      value = data.table::copy(prior),
+      version_id = "version-1"
+    ),
+    .load_dlw_acquisition_server_catalog = function() data.table::copy(server),
+    .acquire_one_gmd = function(candidate, verbose) {
+      downloads <<- downloads + 1L
+      stop("no download expected")
+    },
+    .dlw_acquisition_latest_version = function(...) "version-1",
+    .package = "pipdata"
+  )
+
+  result <- pipdata_get_gmd(verbose = FALSE, countries = "COL")
+
+  expect_identical(downloads, 0L)
+  expect_identical(result$outcome, "no_work")
+  expect_identical(result$inventory$data_available, "No")
+})
+
+test_that("an invalid country scope aborts before release discovery", {
+  testthat::local_mocked_bindings(
+    get_wrk_release = function(...) stop("release discovery reached"),
+    .package = "pipfun"
+  )
+  expect_error(
+    pipdata_get_gmd(verbose = FALSE, countries = "Colombia"),
+    class = "pipdata_dlw_argument_error"
+  )
 })

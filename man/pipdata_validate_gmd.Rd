@@ -4,12 +4,20 @@
 \alias{pipdata_validate_gmd}
 \title{Validate available GMD data and commit completed validation state}
 \usage{
-pipdata_validate_gmd(verbose = getOption("pipdata.verbose", default = TRUE))
+pipdata_validate_gmd(
+  verbose = getOption("pipdata.verbose", default = TRUE),
+  countries = NULL
+)
 }
 \arguments{
 \item{verbose}{Logical scalar. Controls verbosity of downstream I/O calls
 (including \code{\link[pipload:pip_write]{pipload::pip_write()}}). Default:
 \code{getOption("pipdata.verbose", default = TRUE)}.}
+
+\item{countries}{\code{NULL} (default) for every country, or a character vector
+of three-letter country codes. With codes, only the downloaded files of
+those countries are validated; the validation records of every other
+country are kept as they are.}
 }
 \value{
 Invisibly, a plain unclassed list with names \code{stage}, \code{outcome},

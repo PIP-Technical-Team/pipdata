@@ -627,6 +627,10 @@
 #' @param identity Required character scalar. One of `"PROD"`, `"INT"`, or
 #'   `"TEST"`. The formal default `NULL` is a missing-required-value sentinel,
 #'   not an operational default, and aborts before setup.
+#' @param countries `NULL` (default) for every country, or a character vector
+#'   of three-letter country codes. With codes, acquisition and validation
+#'   work only on the files of those countries and keep the inventory rows of
+#'   every other country as they are.
 #'
 #' @note Invalid arguments, working-release setup failures, interactive user
 #'   cancellation, and interrupts escape. Runtime failures after setup are
@@ -667,7 +671,8 @@ pipdata_dlw_process <- function(
     check_missing = TRUE,
     release = NULL,
     identity = NULL,
-    verbose = getOption("pipdata.verbose", default = TRUE)
+    verbose = getOption("pipdata.verbose", default = TRUE),
+    countries = NULL
 ){
   .validate_dlw_wrapper_arguments(
     inv_gmd_list = inv_gmd_list,
@@ -678,6 +683,7 @@ pipdata_dlw_process <- function(
     identity = identity,
     verbose = verbose
   )
+  countries <- .normalize_dlw_countries(countries)
   pipfun::setup_working_release(
     release = release,
     identity = identity,
@@ -823,7 +829,8 @@ pipdata_dlw_process <- function(
       value <- pipdata_get_gmd(
         inv_gmd_list = inv_gmd_list,
         check_missing = check_missing,
-        verbose = verbose
+        verbose = verbose,
+        countries = countries
       )
       .normalize_dlw_wrapper_stage_result(value, "acquisition")
     }, error = function(e) .capture_dlw_wrapper_error(e))
@@ -865,7 +872,8 @@ pipdata_dlw_process <- function(
     validation_result <- tryCatch({
       value <- .pipdata_validate_gmd_core(
         acquisition_inventory_id = inv_gmd_list,
-        verbose = verbose
+        verbose = verbose,
+        selected_countries = countries
       )
       .normalize_dlw_wrapper_stage_result(value, "validation")
     }, error = function(e) .capture_dlw_wrapper_error(e))

@@ -26,6 +26,26 @@
   fs::path_ext_remove(fs::path_file(x))
 }
 
+# Country scope of a DLW stage. `NULL` means every country. Otherwise the
+# three-letter country codes, in upper case and without repeats.
+.normalize_dlw_countries <- function(countries) {
+  if (is.null(countries)) {
+    return(NULL)
+  }
+  valid <- is.character(countries) && length(countries) > 0L &&
+    !anyNA(countries) && all(grepl("^[A-Za-z]{3}$", trimws(countries)))
+  if (!valid) {
+    rlang::abort(
+      paste0(
+        "`countries` must be `NULL` (all countries) or a character vector ",
+        "of three-letter country codes."
+      ),
+      class = c("pipdata_dlw_argument_error", "piperr")
+    )
+  }
+  unique(toupper(trimws(countries)))
+}
+
 .normalize_dlw_acquisition_catalog <- function(
     x,
     source = c("server", "local")

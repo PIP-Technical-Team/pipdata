@@ -551,3 +551,18 @@ test_that("validation inventory accepts a file without a checksum", {
 
   expect_identical(normalized$Checksum, "")
 })
+
+test_that("country scope is NULL or upper-case three-letter codes", {
+  expect_null(.normalize_dlw_countries(NULL))
+  expect_identical(.normalize_dlw_countries("col"), "COL")
+  expect_identical(
+    .normalize_dlw_countries(c(" col", "PRY", "COL")),
+    c("COL", "PRY")
+  )
+  for (bad in list(character(), NA_character_, "CO", "COLOMBIA", 170L, "")) {
+    expect_error(
+      .normalize_dlw_countries(bad),
+      class = "pipdata_dlw_argument_error"
+    )
+  }
+})

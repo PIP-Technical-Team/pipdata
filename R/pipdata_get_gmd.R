@@ -827,6 +827,11 @@
 #' @param verbose Logical. Controls verbosity of downstream
 #'   [pipload::pip_write()] calls. Default:
 #'   `getOption("pipdata.verbose", default = TRUE)`.
+#' @param countries `NULL` (default) for every country, or a character vector
+#'   of three-letter country codes, for example `"COL"` or `c("COL", "PRY")`.
+#'   With codes, only the files of those countries are compared, downloaded
+#'   and updated in the inventory; the inventory rows of every other country
+#'   are kept as they are.
 #'
 #' @note This function expects a working release to be configured via
 #'   [pipfun::setup_working_release()]. When called from
@@ -861,17 +866,22 @@
 #'   inv_gmd_list = "dlw_gmd_inv",
 #'   check_missing = TRUE
 #' )
+#'
+#' # One country only
+#' pipdata_get_gmd(countries = "COL")
 #' }
 pipdata_get_gmd <- function(
   inv_gmd_list = "dlw_gmd_inv",
   check_missing = TRUE,
-  verbose = getOption("pipdata.verbose", default = TRUE)
+  verbose = getOption("pipdata.verbose", default = TRUE),
+  countries = NULL
 ) {
   .pipdata_get_gmd_core(
     inv_gmd_list = inv_gmd_list,
     check_missing = check_missing,
     verbose = verbose,
-    selected_filenames = NULL
+    selected_filenames = NULL,
+    selected_countries = .normalize_dlw_countries(countries)
   )
 }
 
@@ -880,8 +890,13 @@ pipdata_get_gmd <- function(
   check_missing = TRUE,
   verbose = getOption("pipdata.verbose", default = TRUE),
   selected_filenames = NULL,
-  server_catalog_override = NULL
+  server_catalog_override = NULL,
+  selected_countries = NULL
 ) {
+  # A scoped run touches only the selected files and keeps every other
+  # inventory row. The files of the selected countries are known only after
+  # the catalog is loaded (see below).
+  scoped <- !is.null(selected_filenames) || !is.null(selected_countries)
   .validate_dlw_acquisition_arguments(
     inv_gmd_list,
     check_missing,
@@ -1081,7 +1096,7 @@ pipdata_get_gmd <- function(
   }
 
   prior_result <- tryCatch(
-    if (is.null(selected_filenames)) {
+    if (!scoped) {
       .load_dlw_acquisition_inventory(inv_gmd_list, verbose = verbose)
     } else {
       state <- .reload_dlw_acquisition_inventory_state(inv_gmd_list, verbose = verbose)
@@ -1179,6 +1194,16 @@ pipdata_get_gmd <- function(
     )))
   }
   server <- data.table::copy(server_result)
+
+  if (!is.null(selected_countries)) {
+    # Country scope: every file of those countries, in the catalog or in the
+    # inventory, goes through the selected-files route below.
+    selected_filenames <- unique(c(
+      selected_filenames,
+      server[toupper(Country) %in% selected_countries, FileName],
+      prior[toupper(Country) %in% selected_countries, FileName]
+    ))
+  }
 
   candidates_result <- tryCatch(
     .select_dlw_acquisition_candidates(

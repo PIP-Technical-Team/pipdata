@@ -981,7 +981,8 @@
 .pipdata_validate_gmd_core <- function(
     acquisition_inventory_id = "dlw_gmd_inv",
     verbose = getOption("pipdata.verbose", default = TRUE),
-    selected_survey_ids = NULL
+    selected_survey_ids = NULL,
+    selected_countries = NULL
 ) {
   .validate_dlw_validation_arguments(verbose, acquisition_inventory_id)
   pipfun::get_wrk_release()
@@ -1539,6 +1540,9 @@
   if (!is.null(selected_survey_ids)) {
     candidates <- candidates[survey_id %in% selected_survey_ids]
   }
+  if (!is.null(selected_countries)) {
+    candidates <- candidates[toupper(Country) %in% selected_countries]
+  }
   if (nrow(candidates) == 0L) {
     emit_info(
       "No new GMD data was available for validation.",
@@ -1791,6 +1795,10 @@
 #' @param verbose Logical scalar. Controls verbosity of downstream I/O calls
 #'   (including [pipload::pip_write()]). Default:
 #'   `getOption("pipdata.verbose", default = TRUE)`.
+#' @param countries `NULL` (default) for every country, or a character vector
+#'   of three-letter country codes. With codes, only the downloaded files of
+#'   those countries are validated; the validation records of every other
+#'   country are kept as they are.
 #' @return Invisibly, a plain unclassed list with names `stage`, `outcome`,
 #'   `inventory`, `summary`, `failures`, and `artifacts`. `stage` is
 #'   `"validation"`. `outcome` is `"success"` when one or more validations
@@ -1817,12 +1825,14 @@
 #' pipdata_validate_gmd()
 #' }
 pipdata_validate_gmd <- function(
-  verbose = getOption("pipdata.verbose", default = TRUE)
+  verbose = getOption("pipdata.verbose", default = TRUE),
+  countries = NULL
 ) {
   .validate_dlw_validation_arguments(verbose)
   invisible(.pipdata_validate_gmd_core(
     acquisition_inventory_id = "dlw_gmd_inv",
-    verbose = verbose
+    verbose = verbose,
+    selected_countries = .normalize_dlw_countries(countries)
   ))
 }
 
