@@ -1382,7 +1382,10 @@ test_that("public validation arguments abort before release discovery", {
 test_that("pipdata_validate_gmd retains exact public formals and defaults", {
   expect_identical(
     formals(pipdata_validate_gmd),
-    as.pairlist(alist(verbose = getOption("pipdata.verbose", default = TRUE)))
+    as.pairlist(alist(
+      verbose = getOption("pipdata.verbose", default = TRUE),
+      countries = NULL
+    ))
   )
 })
 
@@ -1391,11 +1394,13 @@ test_that("public validation routes the default acquisition inventory ID", {
   testthat::local_mocked_bindings(
     .pipdata_validate_gmd_core = function(
         acquisition_inventory_id,
-        verbose
+        verbose,
+        selected_countries
     ) {
       observed <<- list(
         acquisition_inventory_id = acquisition_inventory_id,
-        verbose = verbose
+        verbose = verbose,
+        selected_countries = selected_countries
       )
       "result"
     },
@@ -1406,8 +1411,16 @@ test_that("public validation routes the default acquisition inventory ID", {
   expect_identical(visible$value, "result")
   expect_identical(
     observed,
-    list(acquisition_inventory_id = "dlw_gmd_inv", verbose = FALSE)
+    list(
+      acquisition_inventory_id = "dlw_gmd_inv",
+      verbose = FALSE,
+      selected_countries = NULL
+    )
   )
+
+  # A country scope reaches the core in upper case, without repeats.
+  pipdata_validate_gmd(verbose = FALSE, countries = c("col", "COL", "pry"))
+  expect_identical(observed$selected_countries, c("COL", "PRY"))
 })
 
 test_that("completed inventory without report coverage fails before mapping", {
@@ -1564,4 +1577,82 @@ test_that("validation worker rejects missing and blank engine types", {
     expect_null(result$inventory_row)
     expect_null(result$report_rows)
   }
+})
+
+test_that("a country scope validates only the files of that country", {
+  acquisition <- make_validation_acquisition()
+  validated <- character()
+
+  testthat::local_mocked_bindings(
+    get_wrk_release = function(...) invisible(TRUE),
+    get_pip_folders = function(...) list(
+      dlw_data = tempdir(),
+      dlw_inventory = tempdir(),
+      dlw_metadata = tempdir()
+    ),
+    log_info = function(...) invisible(TRUE),
+    log_error = function(...) invisible(TRUE),
+    .package = "pipfun"
+  )
+  testthat::local_mocked_bindings(
+    check_directory = function(...) invisible(TRUE),
+    .load_dlw_acquisition_inventory = function(id, ...) acquisition,
+    .load_dlw_validation_artifact_state = function(id, ...) list(
+      state = "absent", value = NULL, version_id = NA_character_
+    ),
+    .scan_dlw_validation_history = function(...) data.table::data.table(
+      survey_id = character(),
+      pipeline_version = integer()
+    ),
+    .validate_one_gmd = function(candidate, next_pipeline_version, verbose) {
+      validated <<- c(validated, candidate$FileName[[1L]])
+      row <- make_validation_inventory()[
+        survey_id == "BOL_2020_EH_V01_M_V01_A_GMD_ALL"
+      ]
+      row[, `:=`(
+        pipeline_version = next_pipeline_version,
+        Checksum = candidate$Checksum[[1L]]
+      )]
+      report <- make_validation_report()[
+        table_name == "BOL_2020_EH_V01_M_V01_A_GMD_ALL"
+      ]
+      list(
+        survey_id = row$survey_id[[1L]],
+        status = "valid",
+        inventory_row = row,
+        report_rows = report,
+        failure = .new_dlw_validation_failure()
+      )
+    },
+    .persist_dlw_validation_artifact = function(intended, id, ...) {
+      list(
+        value = data.table::copy(intended),
+        fact = .new_dlw_validation_artifact_fact(
+          id = id,
+          alias = "dlw_meta",
+          attempted = TRUE,
+          success = TRUE,
+          trustworthy = TRUE,
+          version_id = paste0(id, "-v1"),
+          skipped = FALSE,
+          reconciled = FALSE
+        )
+      )
+    },
+    .package = "pipdata"
+  )
+
+  result <- .pipdata_validate_gmd_core(
+    acquisition_inventory_id = "dlw_gmd_inv",
+    verbose = FALSE,
+    selected_countries = "BOL"
+  )
+
+  expect_identical(validated, "BOL_2020_EH_V01_M_V01_A_GMD_ALL.dta")
+  expect_identical(result$outcome, "success")
+  expect_identical(result$summary$n_total, 1L)
+  expect_identical(
+    result$summary$surveys_valid,
+    "BOL_2020_EH_V01_M_V01_A_GMD_ALL"
+  )
 })

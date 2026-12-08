@@ -500,7 +500,16 @@
   invisible(TRUE)
 }
 
-.acquire_one_gmd <- function(candidate, local_dir, verbose) {
+# Stamp alias of the shared store of downloaded files (`dlw_data`). Validation
+# and the pipeline read every downloaded file from this alias.
+.dlw_data_alias <- "dlw"
+
+# Download one catalog file and save it in the downloads store.
+#
+# dlw only fetches the file: with `local = FALSE` it keeps its own copy in a
+# temporary folder of the session. pipdata saves the table through stamp,
+# under the lower-case file name that validation and the pipeline load.
+.acquire_one_gmd <- function(candidate, verbose) {
   candidate <- data.table::as.data.table(data.table::copy(candidate))
   if (nrow(candidate) != 1L ||
       !all(.dlw_acquisition_catalog_columns %in% names(candidate))) {
@@ -518,7 +527,7 @@
       vermast = candidate$Vermast[[1L]],
       veralt = candidate$Veralt[[1L]],
       filename = candidate$FileName[[1L]],
-      local_dir = local_dir,
+      local = FALSE,
       local_overwrite = TRUE,
       verbose = verbose
     ),
@@ -553,6 +562,51 @@
           candidate$FileName[[1L]],
           "`."
         )
+      )
+    ))
+  }
+  if (!is.data.frame(download)) {
+    return(list(
+      survey_id = survey_id,
+      FileName = candidate$FileName[[1L]],
+      success = FALSE,
+      data_available = "No",
+      failure = .new_dlw_acquisition_failure(
+        survey_id = survey_id,
+        phase = "download",
+        error_type = "dlw_not_tabular_error",
+        condition_msg = paste0(
+          "DLW did not return a table for `",
+          candidate$FileName[[1L]],
+          "`."
+        )
+      )
+    ))
+  }
+
+  artifact_id <- fs::path_ext_set(tolower(survey_id), "qs2")
+  saved <- tryCatch(
+    {
+      write_result <- pipload::pip_write(
+        x = download,
+        id = artifact_id,
+        alias = .dlw_data_alias,
+        verbose = verbose
+      )
+      .validate_pip_write_result(write_result, artifact_id)
+    },
+    error = function(e) e
+  )
+  if (inherits(saved, "condition")) {
+    return(list(
+      survey_id = survey_id,
+      FileName = candidate$FileName[[1L]],
+      success = FALSE,
+      data_available = "No",
+      failure = .new_dlw_acquisition_failure(
+        survey_id = survey_id,
+        phase = "save",
+        condition = saved
       )
     ))
   }
@@ -756,6 +810,13 @@
 #' normalized server catalog with zero rows is a load failure, not authoritative
 #' evidence that all durable acquisition state should be deleted.
 #'
+#' Each downloaded file is fetched with [dlw::dlw_get_gmd()] and saved by
+#' pipdata through [pipload::pip_write()] in the stamp alias `"dlw"` (the
+#' `dlw_data` folder), under the lower-case file name with extension `qs2`.
+#' This is the layout that validation and the pipeline load. A file that
+#' cannot be saved is a failure of phase `"save"` and stays `"No"` in the
+#' inventory.
+#'
 #' Logging is unconditional. `dlw_acquisition_inf` entries include an attempt
 #' boundary, lifecycle and failure entries, and an exact completion summary.
 #'
@@ -766,6 +827,11 @@
 #' @param verbose Logical. Controls verbosity of downstream
 #'   [pipload::pip_write()] calls. Default:
 #'   `getOption("pipdata.verbose", default = TRUE)`.
+#' @param countries `NULL` (default) for every country, or a character vector
+#'   of three-letter country codes, for example `"COL"` or `c("COL", "PRY")`.
+#'   With codes, only the files of those countries are compared, downloaded
+#'   and updated in the inventory; the inventory rows of every other country
+#'   are kept as they are.
 #'
 #' @note This function expects a working release to be configured via
 #'   [pipfun::setup_working_release()]. When called from
@@ -800,17 +866,22 @@
 #'   inv_gmd_list = "dlw_gmd_inv",
 #'   check_missing = TRUE
 #' )
+#'
+#' # One country only
+#' pipdata_get_gmd(countries = "COL")
 #' }
 pipdata_get_gmd <- function(
   inv_gmd_list = "dlw_gmd_inv",
   check_missing = TRUE,
-  verbose = getOption("pipdata.verbose", default = TRUE)
+  verbose = getOption("pipdata.verbose", default = TRUE),
+  countries = NULL
 ) {
   .pipdata_get_gmd_core(
     inv_gmd_list = inv_gmd_list,
     check_missing = check_missing,
     verbose = verbose,
-    selected_filenames = NULL
+    selected_filenames = NULL,
+    selected_countries = .normalize_dlw_countries(countries)
   )
 }
 
@@ -819,8 +890,13 @@ pipdata_get_gmd <- function(
   check_missing = TRUE,
   verbose = getOption("pipdata.verbose", default = TRUE),
   selected_filenames = NULL,
-  server_catalog_override = NULL
+  server_catalog_override = NULL,
+  selected_countries = NULL
 ) {
+  # A scoped run touches only the selected files and keeps every other
+  # inventory row. The files of the selected countries are known only after
+  # the catalog is loaded (see below).
+  scoped <- !is.null(selected_filenames) || !is.null(selected_countries)
   .validate_dlw_acquisition_arguments(
     inv_gmd_list,
     check_missing,
@@ -1020,7 +1096,7 @@ pipdata_get_gmd <- function(
   }
 
   prior_result <- tryCatch(
-    if (is.null(selected_filenames)) {
+    if (!scoped) {
       .load_dlw_acquisition_inventory(inv_gmd_list, verbose = verbose)
     } else {
       state <- .reload_dlw_acquisition_inventory_state(inv_gmd_list, verbose = verbose)
@@ -1118,6 +1194,16 @@ pipdata_get_gmd <- function(
     )))
   }
   server <- data.table::copy(server_result)
+
+  if (!is.null(selected_countries)) {
+    # Country scope: every file of those countries, in the catalog or in the
+    # inventory, goes through the selected-files route below.
+    selected_filenames <- unique(c(
+      selected_filenames,
+      server[toupper(Country) %in% selected_countries, FileName],
+      prior[toupper(Country) %in% selected_countries, FileName]
+    ))
+  }
 
   candidates_result <- tryCatch(
     .select_dlw_acquisition_candidates(
@@ -1317,7 +1403,7 @@ pipdata_get_gmd <- function(
   worker_results <- lapply(seq_len(nrow(candidates)), function(index) {
     candidate <- candidates[index]
     result <- tryCatch(
-      .acquire_one_gmd(candidate, pip_folders$dlw_data, verbose),
+      .acquire_one_gmd(candidate, verbose),
       error = function(e) {
         survey_id <- .dlw_survey_id(candidate$FileName[[1L]])
         list(

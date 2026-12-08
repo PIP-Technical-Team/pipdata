@@ -11,7 +11,8 @@ pipdata_dlw_process(
   check_missing = TRUE,
   release = NULL,
   identity = NULL,
-  verbose = getOption("pipdata.verbose", default = TRUE)
+  verbose = getOption("pipdata.verbose", default = TRUE),
+  countries = NULL
 )
 }
 \arguments{
@@ -36,6 +37,11 @@ not an operational default, and aborts before setup.}
 \item{verbose}{Logical. Controls verbosity of downstream
 \code{\link[pipload:pip_write]{pipload::pip_write()}} calls. Default:
 \code{getOption("pipdata.verbose", default = TRUE)}.}
+
+\item{countries}{\code{NULL} (default) for every country, or a character vector
+of three-letter country codes. With codes, acquisition and validation
+work only on the files of those countries and keep the inventory rows of
+every other country as they are.}
 }
 \value{
 Invisibly, a plain unclassed list with names \code{stage}, \code{outcome},
