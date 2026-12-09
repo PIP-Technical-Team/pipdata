@@ -35,6 +35,7 @@ Other pd_process_data pipeline:
 \code{\link[=inv_to_process]{inv_to_process()}},
 \code{\link[=log_report]{log_report()}},
 \code{\link[=pd_aux_attr]{pd_aux_attr()}},
+\code{\link[=pd_completeness_report]{pd_completeness_report()}},
 \code{\link[=pd_deflation]{pd_deflation()}},
 \code{\link[=pd_run_pipeline]{pd_run_pipeline()}},
 \code{\link[=resolve_force_surveys]{resolve_force_surveys()}},
