@@ -1,10 +1,15 @@
 Package: pipdata
 Title: What the Package Does (One Line, Title Case)
 Version: 1.0.0
-Authors@R: 
-  person("R.Andres", "Castaneda",
-        email = "acastanedaa@worldbank.org",
-        role = c("aut", "cre"))
+Authors@R: c(
+    person("R.Andres", "Castaneda",
+           email = "acastanedaa@worldbank.org",
+           role = c("aut", "cre")),
+    person("Diana Carolina", "Garcia Rojas", role = "aut"),
+    person("Tefera Bekele", "Degefu", role = "aut"),
+    person("Giorgia", "Cecchinato", role = "ctb"),
+    person("Ronak", "Shah", role = "ctb")
+    )
 Description: prepare data to be ingested in PIP pipeline.
 License: MIT + file LICENSE
 Encoding: UTF-8
