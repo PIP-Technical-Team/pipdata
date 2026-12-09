@@ -528,3 +528,57 @@ test_that("finalized named provenance matches committed receipts and code", {
   run_case("invented-data-v2", "invented-data-h2", "metadata-code-h1")
   run_case("data-v1", "data-h1", "invented-metadata-code-h2")
 })
+
+test_that("clean reconciliation keeps the columns of the list", {
+  master <- data.table::data.table(
+    survey_id = c("s", "t"), pip_id = c("p", "q"),
+    country_code = c("COL", "PRY"), year = c(2020L, 2021L),
+    version_id_data = c("old", "other"),
+    content_hash_data = c("oldh", "otherh"),
+    version_id_metadata = c("m", "n"), deflated = TRUE,
+    first_release_version_id = c("first", "first2"),
+    latest_release_version_id = "latest"
+  )
+  # The results share columns with the list (country_code, year) and have
+  # one the list does not have (file_path)
+  result <- data.table::data.table(
+    survey_id = "s", pip_id = "p", country_code = "COL", year = 2020L,
+    file_path = "only/in/results", version_id = "new", content_hash = "newh",
+    success = TRUE
+  )
+
+  out <- pd_reconcile_inventory(master, "clean", result, "s", "p")$candidate
+
+  expect_identical(names(out), names(master))
+  expect_identical(nrow(out), 2L)
+  expect_identical(out[pip_id == "p", version_id_data], "new")
+  expect_identical(out[pip_id == "p", content_hash_data], "newh")
+  expect_identical(out[pip_id == "p", first_release_version_id], "first")
+  expect_true(is.na(out[pip_id == "p", version_id_metadata]))
+  expect_equal(
+    as.list(out[pip_id == "q"]), as.list(master[pip_id == "q"])
+  )
+
+  # A second checkpoint of the same survey adds no column either
+  again <- pd_reconcile_inventory(out, "clean", result, "s", "p")$candidate
+  expect_identical(names(again), names(master))
+})
+
+test_that("clean reconciliation adds a new survey with the columns of the list", {
+  master <- data.table::data.table(
+    survey_id = "t", pip_id = "q", country_code = "PRY",
+    version_id_data = "other", content_hash_data = "otherh"
+  )
+  result <- data.table::data.table(
+    survey_id = "s", pip_id = "p", country_code = "COL",
+    file_path = "only/in/results", version_id = "new", content_hash = "newh",
+    success = TRUE
+  )
+
+  out <- pd_reconcile_inventory(master, "clean", result, "s", "p")$candidate
+
+  expect_identical(names(out), names(master))
+  expect_identical(out$pip_id, c("p", "q"))
+  expect_identical(out[pip_id == "p", country_code], "COL")
+  expect_identical(out[pip_id == "p", version_id_data], "new")
+})

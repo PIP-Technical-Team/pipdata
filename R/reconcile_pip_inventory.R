@@ -38,8 +38,17 @@ pd_reconcile_inventory <- function(master, stage, results, survey_id = NULL,
     add[, `:=`(survey_id = selected_survey_id,
                version_id_data = results$version_id,
                content_hash_data = results$content_hash)]
-    retained <- old[add, on = "pip_id"]
-    for (column in setdiff(names(add), "pip_id")) {
+    # The list keeps its own columns, plus the ones this step writes. A
+    # column that only the results have is not added to the list.
+    list_columns <- union(
+      names(out),
+      c("survey_id", "pip_id", "version_id_data", "content_hash_data")
+    )
+    # One row per new output, with what the list already holds for it.
+    # Only the key of the results goes into the join: joining the whole
+    # table would add a second copy (`i.<name>`) of every shared column.
+    retained <- old[add[, .(pip_id)], on = "pip_id"]
+    for (column in setdiff(intersect(names(add), list_columns), "pip_id")) {
       retained[, (column) := add[[column]]]
     }
     add <- retained
