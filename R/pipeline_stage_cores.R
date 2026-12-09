@@ -127,10 +127,12 @@ pd_terminalize_stage_outcome <- function(
   return(outcome)
 }
 
+# Errors of one survey that the clean step records before it goes on with
+# the next survey. The last one is a cleaned survey that could not be saved.
 .PD_CLEAN_RECOVERABLE_CLASSES <- c(
   "yr_wrng", "report_lvl", "info_pfw", "no_unq_pfw", "no_wlf_tp",
   "dom_var", "alt_welf_issue", "gd_type_miss",
-  "pipdata_clean_validation_error"
+  "pipdata_clean_validation_error", "pipdata_clean_receipt_invalid"
 )
 
 .PD_METADATA_RECOVERABLE_CLASSES <- c(
@@ -391,10 +393,21 @@ pd_run_metadata_stage_prepared <- function(
           }
         )
         if (!isTRUE(result$success)) {
+          # A metadata file that could not be saved is a failure of that
+          # survey only: it is recorded and the run goes on.
           if (is.null(result$condition)) {
-            rlang::abort(
-              "Metadata receipt was not verified.",
-              class = "pipdata_metadata_receipt_invalid"
+            result$condition <- new_stage_condition_record(
+              severity = "error",
+              code = "pipdata_metadata_receipt_invalid",
+              message = pd_receipt_failure_message(
+                "Metadata receipt was not verified.", result$error
+              ),
+              stage = "metadata",
+              entity_id = action$entity_id[[1L]],
+              survey_id = action$survey_id[[1L]],
+              pip_id = action$pip_id[[1L]],
+              operation = "save",
+              recoverable = TRUE
             )
           }
           outcome$units <<- rbind(

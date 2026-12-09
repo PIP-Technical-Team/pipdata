@@ -123,9 +123,19 @@ pd_save_receipt <- function(x, id, alias, verbose = FALSE, lease = NULL) {
   success <- is.character(path) && length(path) == 1L && nzchar(path) &&
     is.character(version_id) && length(version_id) == 1L && nzchar(version_id) &&
     identical(content_hash, attempted_hash) && exact
+  # stamp returns the reason of a failed save in `error`; keep it
+  failure <- result$error %||% "Stamp receipt verification failed."
   list(alias = alias, artifact = id, path = path, version_id = version_id,
        content_hash = content_hash, skipped = skipped, success = success,
-       error = if (success) NA_character_ else "Stamp receipt verification failed.")
+       error = if (success) NA_character_ else failure)
+}
+
+# Message of a failed save: the fixed text, then the reasons the saves gave.
+pd_receipt_failure_message <- function(text, reasons = NULL) {
+  reasons <- unique(as.character(unlist(reasons)))
+  reasons <- reasons[!is.na(reasons) & nzchar(reasons)]
+
+  return(paste(c(text, reasons), collapse = " "))
 }
 
 pd_revalidate_receipt <- function(receipt) {

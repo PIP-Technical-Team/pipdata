@@ -515,3 +515,63 @@ test_that("V7 V9 metadata refresh blocks one chain and commits its sibling", {
     list("upstream_failed", "aux_cpi_changed")
   )
 })
+
+test_that("metadata that could not be saved fails that survey only", {
+  action <- data.table::data.table(
+    stage = "metadata", entity_id = "P1", survey_id = "S1", pip_id = "P1",
+    action = "refresh", input_hash = "input", code_hash = "code",
+    data_version_id = "d1", data_hash = "dh1",
+    reconstruct_base_metadata = TRUE
+  )
+  manifest <- list(records = data.table::data.table(
+    stage = "clean", entity_id = "S1", output_receipts = list(list(list(
+      alias = "pip", artifact = "P1", path = "p.qs2",
+      version_id = "d1", content_hash = "dh1"
+    )))
+  ))
+  reasons <- data.table::data.table(
+    stage = "metadata", entity_id = "P1", reason = "aux_cpi_changed",
+    input = "aux_cpi", old = "old", new = "new"
+  )
+  persisted <- 0L
+  testthat::local_mocked_bindings(
+    # What the worker returns when the save of the metadata file failed
+    pd_execute_metadata = function(...) {
+      list(
+        stage = "metadata", pip_id = "P1", success = FALSE,
+        error = "[EACCES] Failed to move: permission denied"
+      )
+    },
+    pd_persist_failed_invalidation = function(execution, master, action, ...) {
+      persisted <<- persisted + 1L
+      master[, version_id_metadata := NA_character_]
+      list(candidate = master, execution = execution)
+    },
+    pd_log_stage_condition = function(...) invisible(NULL),
+    .package = "pipdata"
+  )
+  execution <- list(
+    plan = list(actions = action, reasons = reasons), manifest = manifest,
+    manifest_identity = NULL, lease = list()
+  )
+  master <- data.table::data.table(
+    survey_id = "S1", pip_id = "P1", version_id_data = "d1",
+    content_hash_data = "dh1", version_id_metadata = "m1"
+  )
+
+  out <- pd_run_metadata_stage_prepared(
+    execution, action, "run", list(run_id = "run"), master,
+    pd_pipeline_options(checkpoint_seconds = Inf), verbose = FALSE
+  )
+
+  expect_false(out$terminal)
+  expect_identical(persisted, 1L)
+  expect_identical(out$outcome$units$reason_codes, list("entity_failed"))
+  expect_identical(
+    out$outcome$errors[[1L]]$code, "pipdata_metadata_receipt_invalid"
+  )
+  expect_match(
+    out$outcome$errors[[1L]]$message, "permission denied", fixed = TRUE
+  )
+  expect_no_error(validate_stage_units(out$outcome$units))
+})

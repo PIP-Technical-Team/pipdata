@@ -1425,9 +1425,12 @@ test_that("V10 crash restart matrix preserves authority and converges", {
         )
       ))
     } else {
-      failed_reason <- if (point %in% c(
-        "before_worker", "after_artifact_write", "after_verified_receipt"
-      )) {
+      failed_reason <- if (identical(point, "after_artifact_write")) {
+        # The metadata file could not be saved: that is a failure of that
+        # survey only. The run still stops here, because the store now holds
+        # a file that the run did not record.
+        "entity_failed"
+      } else if (point %in% c("before_worker", "after_verified_receipt")) {
         "fatal_uncommitted"
       } else {
         "checkpoint_uncommitted"

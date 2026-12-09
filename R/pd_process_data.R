@@ -263,7 +263,10 @@ pd_execute_clean <- function(action, inv_row, execution, recode_spec,
     receipts <- data.table::rbindlist(receipts, fill = TRUE)
     if (nrow(receipts) != length(expected) || any(!receipts$success)) {
       rlang::abort(
-        "Clean artifact receipt was not verified.",
+        pd_receipt_failure_message(
+          "Clean artifact receipt was not verified.",
+          receipts$error[!receipts$success]
+        ),
         class = "pipdata_clean_receipt_invalid"
       )
     }
