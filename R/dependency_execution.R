@@ -1025,18 +1025,26 @@ pd_revalidate_snapshot <- function(snapshot, advanced_receipts = NULL) {
     rows <- data.table::as.data.table(expected[[alias]])
     current <- data.table::as.data.table(stamp::st_catalog_query(alias = alias))
     if (!nrow(rows)) next
+    # The receipt of a file saved in this run names the file by its address
+    # on this machine. The catalog can hold another spelling of the same
+    # address, so the two are matched by pd_catalog_path(), once per store.
+    saved_paths <- if (has_advanced_paths) {
+      advanced$path[advanced$alias %in% alias]
+    } else {
+      character()
+    }
+    saved_catalog_paths <- pd_catalog_path(saved_paths, rows$path)
     for (i in seq_len(nrow(rows))) {
       row <- rows[i]
       exact <- current[
         path == row$path & version_id == row$version_id &
           content_hash == row$content_hash
       ]
-      advanced_path <- has_advanced_paths && nrow(advanced[
-        advanced$alias == alias & advanced$path == row$path
-      ]) > 0L
+      saved_path <- saved_paths[saved_catalog_paths %in% row$path]
+      advanced_path <- length(saved_path) > 0L
       if (nrow(exact) != 1L && advanced_path) {
         versions <- tryCatch(
-          stamp::st_versions(row$path, alias = alias),
+          stamp::st_versions(saved_path[[1L]], alias = alias),
           error = function(cnd) NULL
         )
         if (!is.null(versions)) {
@@ -1052,6 +1060,37 @@ pd_revalidate_snapshot <- function(snapshot, advanced_receipts = NULL) {
     }
   }
   invisible(snapshot)
+}
+
+# The address under which a store catalog knows a saved file.
+#
+# A store records the address of a file as it was written the first time, for
+# example "\\\\server/pip/.../surveys/col_2018_geih_inc_all.qs2" from Windows.
+# A save reports the address on the machine that saves, for example
+# "/Volumes/pip/.../surveys/COL_2018_GEIH_INC_ALL.qs2" on a Mac. Both name the
+# same file. Compared as text they differ, and a run from a second machine
+# stopped right after its first save.
+#
+# Two addresses are taken as the same file when their last folder and file
+# name agree, whatever the letter case and the separators. Returns `path`
+# unchanged when the catalog has that exact address, or when it has no single
+# file that agrees.
+pd_catalog_path <- function(path, catalog_paths) {
+  # Last folder and file name, lower case, with "/" as the only separator.
+  place_in_store <- function(address) {
+    address <- tolower(gsub("\\\\", "/", as.character(address)))
+    sub("^.*/([^/]+/[^/]+)$", "\\1", address)
+  }
+  path <- as.character(path)
+  catalog_paths <- unique(as.character(catalog_paths))
+  catalog_places <- place_in_store(catalog_paths)
+  vapply(path, function(one) {
+    if (is.na(one) || one %in% catalog_paths) {
+      return(one)
+    }
+    same_file <- catalog_paths[catalog_places == place_in_store(one)]
+    if (length(same_file) == 1L) same_file else one
+  }, character(1), USE.NAMES = FALSE)
 }
 
 pd_advance_execution_state <- function(execution, master, receipts) {
@@ -1078,6 +1117,9 @@ pd_advance_execution_state <- function(execution, master, receipts) {
         catalogs[[selected_alias]]
       ))
       if ("path" %in% names(catalog)) {
+        # Keep the catalog's own spelling of the address of a saved file, so
+        # the frozen row is replaced and later checks compare like with like.
+        incoming[, path := pd_catalog_path(path, catalog$path)]
         catalog <- catalog[!path %in% incoming$path]
       } else {
         catalog <- data.table::data.table()

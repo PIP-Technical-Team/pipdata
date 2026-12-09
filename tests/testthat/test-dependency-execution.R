@@ -250,6 +250,126 @@ test_that("the completed validation filter keeps the newest version only", {
   expect_identical(nrow(filtered), 0L)
 })
 
+test_that("a saved file is matched to its catalog row under another spelling of its address", {
+  windows <- "\\\\server/pip/pip_repository/pip_data/surveys/col_2018_geih_inc_all.qs2"
+  mac <- "/Volumes/pip/pip_repository/pip_data/surveys/COL_2018_GEIH_INC_ALL.qs2"
+  other <- "\\\\server/pip/pip_repository/pip_data/surveys/per_2018_enaho_inc_all.qs2"
+
+  expect_identical(pd_catalog_path(mac, c(windows, other)), windows)
+  # The exact address wins, and an address the catalog does not know is kept.
+  expect_identical(pd_catalog_path(mac, c(windows, mac)), mac)
+  expect_identical(pd_catalog_path(mac, other), mac)
+  expect_identical(pd_catalog_path(mac, character()), mac)
+  expect_identical(pd_catalog_path(character(), windows), character())
+  # The same file name in another folder is another file.
+  elsewhere <- "\\\\server/pip/pip_repository/pip_data/old/col_2018_geih_inc_all.qs2"
+  expect_identical(pd_catalog_path(mac, elsewhere), mac)
+  # Two catalog rows that agree give no single answer: the address is kept.
+  twice <- c(windows, toupper(windows))
+  expect_identical(pd_catalog_path(mac, twice), mac)
+})
+
+test_that("advancing the frozen catalog replaces the row of a file saved under another spelling", {
+  windows <- "\\\\server/pip/pip_repository/pip_data/surveys/col_2018_geih_inc_all.qs2"
+  mac <- "/Volumes/pip/pip_repository/pip_data/surveys/COL_2018_GEIH_INC_ALL.qs2"
+  other <- "\\\\server/pip/pip_repository/pip_data/surveys/per_2018_enaho_inc_all.qs2"
+  execution <- list(snapshot = list(catalogs = list(pip = data.table::data.table(
+    path = c(windows, other),
+    version_id = c("old-version", "per-version"),
+    content_hash = c("old-hash", "per-hash")
+  ))))
+  receipts <- data.table::data.table(
+    alias = "pip",
+    path = mac,
+    version_id = "new-version",
+    content_hash = "new-hash",
+    success = TRUE
+  )
+
+  advanced <- pd_advance_execution_state(
+    execution,
+    data.table::data.table(),
+    receipts
+  )
+
+  expect_identical(
+    advanced$snapshot$catalogs$pip[order(path)],
+    data.table::data.table(
+      path = c(windows, other),
+      version_id = c("new-version", "per-version"),
+      content_hash = c("new-hash", "per-hash")
+    )[order(path)]
+  )
+})
+
+test_that("the check before a write accepts a file saved under another spelling of its address", {
+  windows <- "\\\\server/pip/pip_repository/pip_data/surveys/col_2018_geih_inc_all.qs2"
+  mac <- "/Volumes/pip/pip_repository/pip_data/surveys/COL_2018_GEIH_INC_ALL.qs2"
+  snapshot <- list(
+    context = "context",
+    fingerprints = "fingerprints",
+    aux = list(catalog = data.table::data.table()),
+    catalogs = list(pip = data.table::data.table(
+      path = windows,
+      version_id = "old-version",
+      content_hash = "old-hash"
+    ))
+  )
+  asked <- character()
+  local_mocked_bindings(
+    pd_dependency_context = function(...) "context",
+    pd_code_fingerprints = function(...) "fingerprints"
+  )
+  local_mocked_bindings(
+    # After the save the catalog shows the new version under its own spelling.
+    st_catalog_query = function(alias, ...) {
+      if (!identical(alias, "pip")) {
+        return(data.table::data.table())
+      }
+      data.table::data.table(
+        path = windows,
+        version_id = "new-version",
+        content_hash = "new-hash"
+      )
+    },
+    # This machine can open the file only by the address the save reported.
+    st_versions = function(path, alias = NULL, ...) {
+      asked <<- c(asked, path)
+      if (!identical(path, mac)) {
+        stop("not under alias root")
+      }
+      data.table::data.table(
+        version_id = c("new-version", "old-version"),
+        content_hash = c("new-hash", "old-hash")
+      )
+    },
+    .package = "stamp"
+  )
+  receipt <- data.table::data.table(
+    alias = "pip",
+    path = mac,
+    version_id = "new-version",
+    content_hash = "new-hash",
+    success = TRUE
+  )
+
+  expect_no_error(pd_revalidate_snapshot(snapshot, receipt))
+  expect_identical(asked, mac)
+
+  # Without a receipt for that file the changed row still stops the run.
+  expect_error(
+    pd_revalidate_snapshot(snapshot),
+    class = "pipdata_dependency_snapshot_stale"
+  )
+  # A receipt for another file does not excuse the changed row.
+  other_receipt <- data.table::copy(receipt)
+  other_receipt[, path := "/Volumes/pip/pip_repository/pip_data/surveys/PER_2018_ENAHO_INC_ALL.qs2"]
+  expect_error(
+    pd_revalidate_snapshot(snapshot, other_receipt),
+    class = "pipdata_dependency_snapshot_stale"
+  )
+})
+
 test_that("pd_prepare_execution filters validation inventory before snapshots", {
   inv <- make_dependency_validation_inventory()
   retry <- inv[1L]
