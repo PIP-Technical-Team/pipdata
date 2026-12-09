@@ -13,6 +13,7 @@
             "add_dist_type", "add_dist_type.pipmd", "add_dist_type.pipgd",
             "add_area", "add_area.pipmd", "add_area.pipgd",
             "get_gd_type", "area_gd_clean", "format_wgt", "format_wlf",
+            "check_wlf",
             "shift_subnatid", "pip_vars", "pd_validate_clean_output",
             ".validate_clean_survey", ".assert_clean_eligible_inv_row"),
   metadata = c(

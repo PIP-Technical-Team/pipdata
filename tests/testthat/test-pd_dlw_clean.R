@@ -142,3 +142,64 @@ test_that("add_area.pipmd() is deprecated in favor of apply_recode_spec()", {
   )
   expect_equal(result$area, c("urban", "rural"))
 })
+
+# ── welfare: format, drop rows without welfare, then check ───────────────────
+
+test_that("format_wlf() gives daily welfare and keeps rows with missing welfare", {
+  dt <- make_pipmd(welfare = c(365, NA_real_, 730))
+  result <- pipdata:::format_wlf(dt)
+  expect_equal(result$welfare, c(1, NA_real_, 2))
+})
+
+test_that("check_wlf() accepts finite welfare and refuses empty or non-finite welfare", {
+  expect_no_error(pipdata:::check_wlf(make_pipmd(welfare = c(1, 2))))
+
+  for (bad_welfare in list(c(1, Inf), c(1, NA_real_), numeric())) {
+    expect_error(
+      pipdata:::check_wlf(make_pipmd(welfare = bad_welfare)),
+      class = "pipdata_clean_validation_error"
+    )
+  }
+})
+
+test_that("dlw_clean.pipmd() drops the rows with missing welfare and keeps the rest", {
+  testthat::local_mocked_bindings(
+    apply_recode_spec = function(dt, ...) dt,
+    .package = "pipdata"
+  )
+  dt <- make_pipmd(
+    welfare = c(730, NA_real_, 365, 1095),
+    weight  = c(10, 20, 30, 40)
+  )
+
+  result <- dlw_clean(dt, verbose = FALSE)
+
+  # Three rows are left, in daily welfare, sorted by welfare
+  expect_equal(result$welfare, c(1, 2, 3))
+  expect_equal(result$weight, c(30, 10, 40))
+})
+
+test_that("dlw_clean.pipmd() refuses welfare that is empty or non-finite after the drop", {
+  testthat::local_mocked_bindings(
+    apply_recode_spec = function(dt, ...) dt,
+    .package = "pipdata"
+  )
+
+  # No row has welfare: nothing is left after the drop
+  expect_error(
+    dlw_clean(
+      make_pipmd(welfare = c(NA_real_, NA_real_), weight = c(10, 20)),
+      verbose = FALSE
+    ),
+    class = "pipdata_clean_validation_error"
+  )
+
+  # The drop step removes missing values, not infinite ones
+  expect_error(
+    dlw_clean(
+      make_pipmd(welfare = c(365, Inf), weight = c(10, 20)),
+      verbose = FALSE
+    ),
+    class = "pipdata_clean_validation_error"
+  )
+})
