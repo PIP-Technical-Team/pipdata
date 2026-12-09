@@ -1,7 +1,9 @@
 url: https://pip-technical-team.github.io/pipdata/
 template:
   bootstrap: 5
-
+  bslib:
+    primary: '#365831'
+    navbar-bg: '#102a43'
 articles:
 - title: Pipeline
   navbar: Pipeline
@@ -9,13 +11,12 @@ articles:
   - articles/PIP-data-pipeline
   - articles/Validating-Data
   - articles/Processing-Data
-
 reference:
 - title: Pipeline entry points
-  desc: >
-    Top-level functions for DLW ingestion, incremental processing, compatible
-    stage execution, and read-only planning (see the "Pipeline" articles for
-    the narrative walkthrough).
+  desc: 'Top-level functions for DLW ingestion, incremental processing, compatible stage execution,
+    and read-only planning (see the "Pipeline" articles for the narrative walkthrough).
+
+    '
   contents:
   - pipdata_dlw_process
   - pipdata_get_gmd
@@ -25,29 +26,51 @@ reference:
   - pd_deflate_pipeline
   - pd_change_report
 - title: Deflation
-  desc: >
-    Deflates a cleaned survey's welfare values; run as a separate,
-    post-hoc step after `pd_process_data()`.
+  desc: 'Deflates a cleaned survey''s welfare values; run as a separate, post-hoc step after `pd_process_data()`.
+
+    '
   contents:
   - pd_deflation
   - deflation
 - title: Logging
-  desc: >
-    Summarizes the unified `"pipdata_log"` across DLW acquisition, validation,
-    survey cleaning, and deflation with stage-aware warnings.
+  desc: 'Summarizes the unified `"pipdata_log"` across DLW acquisition, validation, survey cleaning,
+    and deflation with stage-aware warnings.
+
+    '
   contents:
   - log_report
 - title: Other functions
   contents:
-  - 'starts_with("")'
-  - '-pipdata_dlw_process'
-  - '-pipdata_get_gmd'
-  - '-pipdata_validate_gmd'
-  - '-pd_run_pipeline'
-  - '-pd_process_data'
-  - '-pd_deflate_pipeline'
-  - '-pd_change_report'
-  - '-pd_deflation'
-  - '-deflation'
-  - '-log_report'
-
+  - starts_with("")
+  - -pipdata_dlw_process
+  - -pipdata_get_gmd
+  - -pipdata_validate_gmd
+  - -pd_run_pipeline
+  - -pd_process_data
+  - -pd_deflate_pipeline
+  - -pd_change_report
+  - -pd_deflation
+  - -deflation
+  - -log_report
+home:
+  title: Prepare survey data for PIP
+  description: Follow the path from DataLibWeb inputs to cleaned, deflated and validated survey data
+    for poverty and inequality estimates.
+navbar:
+  light_switch: false
+  bg: dark
+  type: dark
+  structure:
+    left:
+    - intro
+    - reference
+    - articles
+    - news
+    - ecosystem
+    right:
+    - search
+    - github
+  components:
+    ecosystem:
+      text: PIP ecosystem
+      href: https://pip-technical-team.github.io/metapip/
