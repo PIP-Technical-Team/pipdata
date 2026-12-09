@@ -1,4 +1,4 @@
-# pipdata
+# pipdata <img src="man/figures/logo.svg" align="right" width="104" alt="" />
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/PIP-Technical-Team/pipdata)
 
