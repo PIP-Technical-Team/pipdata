@@ -21,7 +21,9 @@ pd_run_pipeline(
 \item{inv}{The complete completed-validation inventory. If \code{NULL}, the
 current durable validation inventory is loaded with
 \code{\link[pipload:load_gmd_valid_inv]{pipload::load_gmd_valid_inv()}}. The run works with the surveys this
-inventory holds as valid. A survey processed in an earlier run or release
+inventory holds as valid, and only with the newest version of each
+survey and module (highest master version, then highest alternative
+version). A survey processed in an earlier run or release
 that is not in it does not stop the run: its stored files and inventory
 rows are left as they are, and it is reported in the \code{warnings} of the
 result (code \code{pipdata_surveys_not_validated}).}

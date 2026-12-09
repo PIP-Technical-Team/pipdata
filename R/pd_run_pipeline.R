@@ -301,7 +301,9 @@ pd_final_retained_manifest <- function(execution) {
 #' @param inv The complete completed-validation inventory. If `NULL`, the
 #'   current durable validation inventory is loaded with
 #'   [pipload::load_gmd_valid_inv()]. The run works with the surveys this
-#'   inventory holds as valid. A survey processed in an earlier run or release
+#'   inventory holds as valid, and only with the newest version of each
+#'   survey and module (highest master version, then highest alternative
+#'   version). A survey processed in an earlier run or release
 #'   that is not in it does not stop the run: its stored files and inventory
 #'   rows are left as they are, and it is reported in the `warnings` of the
 #'   result (code `pipdata_surveys_not_validated`).
@@ -506,12 +508,31 @@ pd_run_pipeline <- function(
   if (is.null(inv)) {
     inv <- pipload::load_gmd_valid_inv(verbose = arguments$verbose)
   }
+  # The valid files before the newest version of each survey and module is
+  # chosen, so the user is told how many older versions are left out.
+  valid_files <- if (all(c("status", "data_available") %in% names(inv))) {
+    trimws(as.character(inv$survey_id[
+      inv$status %in% "valid" & inv$data_available %in% "Yes"
+    ]))
+  } else {
+    character()
+  }
   inv <- .filter_completed_dlw_validation_inventory(inv)
   # Country choice: the work list keeps the validated surveys of the chosen
   # countries. The shared survey list is never cut, so the rows of every
   # other country survive each write.
   if (!is.null(countries)) {
     inv <- inv[pd_survey_country(survey_id) %in% countries]
+    valid_files <- valid_files[pd_survey_country(valid_files) %in% countries]
+  }
+  older_versions <- setdiff(valid_files, inv$survey_id)
+  if (arguments$verbose && length(older_versions)) {
+    cli::cli_inform(c(
+      "i" = paste(
+        "{length(older_versions)} valid file{?s} {?is/are} left out: only",
+        "the newest version of each survey and module is processed."
+      )
+    ))
   }
   # A session that did not run the download or validation function first has
   # no store registered for the price-adjusted surveys. Register it here when

@@ -183,6 +183,73 @@ test_that("completed validation filter excludes invalid and retry rows and rejec
   )
 })
 
+test_that("only the newest version of each survey and module is kept", {
+  inv <- data.table::data.table(
+    survey_id = c(
+      "COL_2001_ECH_V01_M_V05_A_GMD_ALL",
+      "COL_2001_ECH_V01_M_V06_A_GMD_ALL",
+      "COL_2001_ECH_V02_M_V01_A_GMD_ALL",
+      "COL_2001_ECH_V01_M_V06_A_GMD_GPWG",
+      "COL_2001_ECH_v01_M_v07_A_GMD_GPWG",
+      "COL_2002_ECH_V01_M_V10_A_GMD_ALL",
+      "COL_2002_ECH_V01_M_V9_A_GMD_ALL"
+    ),
+    country_code = "COL",
+    surveyid_year = c(2001L, 2001L, 2001L, 2001L, 2001L, 2002L, 2002L),
+    survey_acronym = "ECH",
+    vermast = c("V01", "V01", "V02", "V01", "v01", "V01", "V01"),
+    veralt = c("V05", "V06", "V01", "V06", "v07", "V10", "V9"),
+    module = c("ALL", "ALL", "ALL", "GPWG", "GPWG", "ALL", "ALL"),
+    tool = "TB"
+  )
+
+  newest <- pd_newest_survey_versions(inv)
+
+  expect_identical(
+    newest$survey_id,
+    c(
+      # A higher master version wins over a higher alternative version.
+      "COL_2001_ECH_V02_M_V01_A_GMD_ALL",
+      # "v07" is newer than "V06": the number counts, not the letter case.
+      "COL_2001_ECH_v01_M_v07_A_GMD_GPWG",
+      # 10 is newer than 9, although "V9" sorts after "V10" as text.
+      "COL_2002_ECH_V01_M_V10_A_GMD_ALL"
+    )
+  )
+  expect_identical(pd_newest_survey_versions(inv[0L]), inv[0L])
+
+  no_number <- data.table::copy(inv)
+  no_number[1L, veralt := "latest"]
+  expect_error(
+    pd_newest_survey_versions(no_number),
+    class = "pipdata_dlw_inventory_schema_error"
+  )
+})
+
+test_that("the completed validation filter keeps the newest version only", {
+  completed <- make_dependency_validation_inventory()
+  newer <- completed[1L]
+  newer[, `:=`(
+    survey_id = "BOL_2020_EH_V01_M_V02_A_GMD_ALL",
+    veralt = "v02",
+    content_hash = "hash-3",
+    file_path = "bol-2.qs2"
+  )]
+
+  filtered <- .filter_completed_dlw_validation_inventory(
+    data.table::rbindlist(list(completed, newer))
+  )
+  expect_identical(filtered$survey_id, "BOL_2020_EH_V01_M_V02_A_GMD_ALL")
+
+  # When the newest version is not valid, the older valid version does not
+  # take its place.
+  newer[, status := "invalid"]
+  filtered <- .filter_completed_dlw_validation_inventory(
+    data.table::rbindlist(list(completed, newer))
+  )
+  expect_identical(nrow(filtered), 0L)
+})
+
 test_that("pd_prepare_execution filters validation inventory before snapshots", {
   inv <- make_dependency_validation_inventory()
   retry <- inv[1L]

@@ -227,8 +227,57 @@ pd_engine_run <- function(recipes, verbose = FALSE) {
       "Completed validation inventory contains duplicate survey IDs."
     )
   }
+  # The newest version is chosen among all the files that were checked, valid
+  # or not, as last_ver_inv() does on the older route. When the newest
+  # version of a survey and module is not valid, an older valid version does
+  # not take its place.
+  completed <- pd_newest_survey_versions(completed)
   completed <- completed[status == "valid" & data_available == "Yes"]
   completed[]
+}
+
+# Keep the newest version of each survey and module: the highest master
+# version, then the highest alternative version (for example V01_M_V06_A is
+# master version 1, alternative version 6). The name of a cleaned output has
+# no version in it, so two versions of one survey and module would write the
+# same output. This is the rule of last_ver_inv() on the older route.
+pd_newest_survey_versions <- function(inv) {
+  if (!nrow(inv)) {
+    return(inv)
+  }
+  # "V06" and "v06" are the same version: compare the number, not the text.
+  version_number <- function(version) {
+    suppressWarnings(as.integer(gsub("[^0-9]", "", version)))
+  }
+  versions <- data.table::data.table(
+    row = seq_len(nrow(inv)),
+    country_code = toupper(inv$country_code),
+    surveyid_year = inv$surveyid_year,
+    survey_acronym = toupper(inv$survey_acronym),
+    module = toupper(inv$module),
+    tool = toupper(inv$tool),
+    master_version = version_number(inv$vermast),
+    alternative_version = version_number(inv$veralt)
+  )
+  if (anyNA(versions$master_version) || anyNA(versions$alternative_version)) {
+    .abort_dlw_validation_inventory_schema(
+      "Validation inventory versions must contain a number, for example V01."
+    )
+  }
+  survey_module <- c(
+    "country_code", "surveyid_year", "survey_acronym", "module", "tool"
+  )
+  versions <- versions[
+    ,
+    .SD[master_version == max(master_version)],
+    by = survey_module
+  ]
+  versions <- versions[
+    ,
+    .SD[alternative_version == max(alternative_version)],
+    by = survey_module
+  ]
+  return(inv[sort(versions$row)])
 }
 
 pd_freeze_aux_snapshot <- function(measures, verbose = FALSE) {
