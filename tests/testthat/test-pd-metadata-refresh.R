@@ -22,7 +22,7 @@ test_that("metadata-only worker reads only pinned compact metadata", {
   )))]
   loaded_alias <- NULL
   testthat::local_mocked_bindings(
-    load_pip_data = function(pip_id, version, alias, verbose) {
+    pip_read = function(pip_id, version, alias, verbose) {
       loaded_alias <<- alias
       list(
         cpi = stats::setNames(1, "2017_national"),
@@ -56,7 +56,7 @@ test_that("metadata restart reconstructs from exact cleaned artifact", {
   )))]
   loaded <- list()
   testthat::local_mocked_bindings(
-    load_pip_data = function(pip_id, version, alias, verbose) {
+    pip_read = function(pip_id, version, alias, verbose) {
       loaded <<- list(pip_id = pip_id, version = version, alias = alias)
       structure(data.table::data.table(welfare = 1), base = "fresh")
     },
@@ -125,7 +125,7 @@ test_that("legacy canonical migration reconstructs exact clean and frozen aux", 
   frozen <- NULL
   saved <- NULL
   testthat::local_mocked_bindings(
-    load_pip_data = function(pip_id, version, alias, verbose) {
+    pip_read = function(pip_id, version, alias, verbose) {
       loaded <<- list(pip_id = pip_id, version = version, alias = alias)
       if (identical(alias, "pip_meta")) {
         return(list(
@@ -196,7 +196,7 @@ test_that("metadata restart rejects a cleaned artifact hash mismatch", {
     reconstruct_base_metadata = TRUE
   )
   testthat::local_mocked_bindings(
-    load_pip_data = function(...) list(base = 1),
+    pip_read = function(...) list(base = 1),
     .package = "pipload"
   )
   testthat::local_mocked_bindings(
@@ -222,7 +222,7 @@ test_that("invalid pinned metadata schema reconstructs from exact clean data", {
   ))]
   loaded_aliases <- character()
   testthat::local_mocked_bindings(
-    load_pip_data = function(pip_id, version, alias, verbose) {
+    pip_read = function(pip_id, version, alias, verbose) {
       loaded_aliases <<- c(loaded_aliases, alias)
       if (identical(alias, "pip_meta")) {
         return(list(cpi = "wrong", ppp = 2, pop = 3))

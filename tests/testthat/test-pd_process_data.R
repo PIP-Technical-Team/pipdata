@@ -571,7 +571,7 @@ test_that("standalone process adapter actively validates its metadata subset", {
   )
   testthat::local_mocked_bindings(
     load_pip_master_inventory = function(...) data.table::copy(master),
-    load_pip_data = function(pip_id, version, alias, verbose) list(
+    pip_read = function(pip_id, version, alias, verbose) list(
       pce = stats::setNames(5, "2020_national"),
       cpi = stats::setNames(1, "2017_national")
     ),

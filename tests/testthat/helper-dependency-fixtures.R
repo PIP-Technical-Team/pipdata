@@ -499,11 +499,6 @@ c4_pipeline_run <- function(
       verbose = verbose
     )
   }
-  load_pip_data <- function(
-    pip_id, version = NULL, alias = "pip", verbose = FALSE, ...
-  ) {
-    pip_read(pip_id, alias, version, verbose)
-  }
   execute_clean <- function(action, inv_row, execution, recode_spec,
                             verbose = FALSE) {
     survey_id <- action$survey_id[[1L]]
@@ -672,7 +667,6 @@ c4_pipeline_run <- function(
           data.table::copy(fixture$master)
         },
         load_aux_data = load_aux_data,
-        load_pip_data = load_pip_data,
         pip_read = pip_read,
         pip_write = pip_write,
         .package = "pipload"
