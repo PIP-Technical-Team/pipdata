@@ -4,20 +4,22 @@
 <meta charset="UTF-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-<title>What the Package Does (One Line, Title Case) • pipdata</title>
+<title>Prepare survey data for PIP • pipdata</title>
 <script src="deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
 <link href="deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet">
 <script src="deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
 <link href="deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet">
-<script src="deps/headroom-0.11.0/headroom.min.js"></script><script src="deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="deps/search-1.0.0/fuse.min.js"></script><script src="deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="pkgdown.js"></script><meta property="og:title" content="What the Package Does (One Line, Title Case)">
-<meta name="description" content="prepare data to be ingested in PIP pipeline.">
-<meta property="og:description" content="prepare data to be ingested in PIP pipeline.">
+<script src="deps/headroom-0.11.0/headroom.min.js"></script><script src="deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="deps/search-1.0.0/fuse.min.js"></script><script src="deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="pkgdown.js"></script><link href="extra.css" rel="stylesheet">
+<meta property="og:title" content="Prepare survey data for PIP">
+<meta name="description" content="Follow the path from DataLibWeb inputs to cleaned, deflated and validated survey data for poverty and inequality estimates.">
+<meta property="og:description" content="Follow the path from DataLibWeb inputs to cleaned, deflated and validated survey data for poverty and inequality estimates.">
+<meta property="og:image" content="https://pip-technical-team.github.io/pipdata/logo.svg">
 </head>
 <body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
-    <nav class="navbar navbar-expand-lg fixed-top bg-light" data-bs-theme="light" aria-label="Site navigation"><div class="container">
+    <nav class="navbar navbar-expand-lg fixed-top bg-dark" data-bs-theme="dark" aria-label="Site navigation"><div class="container">
 
     <a class="navbar-brand me-2" href="index.html">pipdata</a>
 
@@ -42,6 +44,7 @@
   </ul>
 </li>
 <li class="nav-item"><a class="nav-link" href="news/index.html">Changelog</a></li>
+<li class="nav-item"><a class="external-link nav-link" href="https://pip-technical-team.github.io/metapip/">PIP ecosystem</a></li>
       </ul>
 <ul class="navbar-nav">
 <li class="nav-item"><form class="form-inline" role="search">
@@ -54,103 +57,74 @@
   </div>
 </nav><div class="container template-home">
 <div class="row">
-  <main id="main" class="col-md-9"><div class="section level1">
-<div class="page-header"><h1 id="pipdata">pipdata<a class="anchor" aria-label="anchor" href="#pipdata"></a>
-</h1></div>
-<p><a href="https://deepwiki.com/PIP-Technical-Team/pipdata" class="external-link"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a></p>
-<p><code>pipdata</code> prepares and processes survey data for the PIP (Poverty and Inequality Platform) pipeline. It handles the end-to-end workflow from raw DLW (DataLibWeb) data to cleaned, deflated, and validated micro-data ready for poverty and inequality calculations.</p>
+  <main id="main" class="col-md-9"><div class="pip-hero">
+<p class="pip-kicker">
+pipdata · Data pipeline
+</p>
+<div class="page-header">
+<img src="logo.svg" class="logo" alt=""><h1>
+Prepare survey data for PIP
+</h1>
+</div>
+<p class="pip-intro">
+Follow the path from DataLibWeb inputs to cleaned, deflated and validated survey data for poverty and inequality estimates.
+</p>
+<div class="pip-actions">
+<a href="#start-here">Start here</a><a href="reference/index.html">Function reference</a>
+</div>
+</div>
 <div class="section level2">
-<h2 id="version-100">Version 1.0.0<a class="anchor" aria-label="anchor" href="#version-100"></a>
+<h2 id="start-here">Start here<a class="anchor" aria-label="anchor" href="#start-here"></a>
 </h2>
-<p>Version 1.0.0 adds <code><a href="reference/pd_run_pipeline.html">pd_run_pipeline()</a></code> as the top-level incremental executor for clean, metadata, and deflate stages. It uses exact Stamp receipts and a release-scoped dependency manifest to run only stale or explicitly forced nodes.</p>
-<p>This release changes the public DLW contracts. Assign the result from <code><a href="reference/pipdata_dlw_process.html">pipdata_dlw_process()</a></code>, <code><a href="reference/pipdata_get_gmd.html">pipdata_get_gmd()</a></code>, or <code><a href="reference/pipdata_validate_gmd.html">pipdata_validate_gmd()</a></code> and inspect its <code>outcome</code> before conditional continuation. These functions no longer accept <code>log</code> or <code>save_log</code>; logging is unconditional. <code>copy_dlw_metadata()</code> was removed without a replacement. See the <a href="https://pip-technical-team.github.io/pipdata/news/index.html">changelog</a> for the full migration notes.</p>
+<p>Start with a completed validation inventory in an authorized PIP environment. The executor checks dependencies for the clean, metadata and deflate stages. Inspect its returned result to see which work ran.</p>
+<div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">result</span> <span class="op">&lt;-</span> <span class="fu">pipdata</span><span class="fu">::</span><span class="fu"><a href="reference/pd_run_pipeline.html">pd_run_pipeline</a></span><span class="op">(</span>inv <span class="op">=</span> <span class="va">validated_inventory</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="va">result</span><span class="op">)</span></span></code></pre></div>
+</div>
+<div class="section level2">
+<h2 id="guides-and-reference">Guides and reference<a class="anchor" aria-label="anchor" href="#guides-and-reference"></a>
+</h2>
+<div class="pip-directory">
+<div class="pip-card">
+<h3>
+<a href="articles/PIP-data-pipeline.html">Pipeline overview</a>
+</h3>
+<p>
+Follow the stages from raw inputs to prepared records.
+</p>
+</div>
+<div class="pip-card">
+<h3>
+<a href="articles/Validating-Data.html">Validate inputs</a>
+</h3>
+<p>
+Review survey checks and validation outputs.
+</p>
+</div>
+<div class="pip-card">
+<h3>
+<a href="articles/Processing-Data.html">Process surveys</a>
+</h3>
+<p>
+Follow cleaning, metadata and deflation.
+</p>
+</div>
+<div class="pip-card">
+<h3>
+<a href="reference/pd_run_pipeline.html">Incremental execution</a>
+</h3>
+<p>
+Inspect the input contract and stage results.
+</p>
+</div>
+</div>
 </div>
 <div class="section level2">
 <h2 id="installation">Installation<a class="anchor" aria-label="anchor" href="#installation"></a>
 </h2>
-<div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="co"># install.packages("remotes")</span></span>
-<span><span class="fu">remotes</span><span class="fu">::</span><span class="fu"><a href="https://remotes.r-lib.org/reference/install_github.html" class="external-link">install_github</a></span><span class="op">(</span><span class="st">"PIP-Technical-Team/pipdata"</span><span class="op">)</span></span></code></pre></div>
+<p>For a coordinated installation, use the <a href="https://pip-technical-team.github.io/metapip/articles/getting-started.html" class="external-link">MetaPIP setup guide</a>.</p>
 </div>
-<div class="section level2">
-<h2 id="key-functions">Key functions<a class="anchor" aria-label="anchor" href="#key-functions"></a>
-</h2>
-<table class="table">
-<colgroup>
-<col width="50%">
-<col width="50%">
-</colgroup>
-<thead><tr>
-<th>Function</th>
-<th>Purpose</th>
-</tr></thead>
-<tbody>
-<tr>
-<td><code><a href="reference/pipdata_dlw_process.html">pipdata_dlw_process()</a></code></td>
-<td>Acquire and validate DLW surveys and return an inspectable aggregate outcome</td>
-</tr>
-<tr>
-<td><code><a href="reference/pd_run_pipeline.html">pd_run_pipeline()</a></code></td>
-<td>Incrementally run the durable clean, metadata, and deflate stages</td>
-</tr>
-<tr>
-<td><code><a href="reference/pd_process_data.html">pd_process_data()</a></code></td>
-<td>Compatible clean/metadata stage wrapper; returns the master inventory</td>
-</tr>
-<tr>
-<td><code><a href="reference/pd_deflate_pipeline.html">pd_deflate_pipeline()</a></code></td>
-<td>Batch-deflate every survey in the master inventory</td>
-</tr>
-<tr>
-<td><code><a href="reference/dlw_validation_engine.html">dlw_validation_engine()</a></code></td>
-<td>Data-driven validation engine (replaces per-module validators)</td>
-</tr>
-<tr>
-<td><code><a href="reference/pd_cpfw_merge.html">pd_cpfw_merge()</a></code></td>
-<td>Merge country PFW metadata with DLW data</td>
-</tr>
-<tr>
-<td><code><a href="reference/pd_dlw_clean.html">pd_dlw_clean()</a></code></td>
-<td>Clean main welfare and demographic variables</td>
-</tr>
-<tr>
-<td><code><a href="reference/pd_deflation.html">pd_deflation()</a></code></td>
-<td>Deflate welfare values using CPI/PPP data</td>
-</tr>
-<tr>
-<td><code><a href="reference/pd_aux_attr.html">pd_aux_attr()</a></code></td>
-<td>Attach auxiliary metadata (CPI, PPP, population, GDP, PCE) as attributes</td>
-</tr>
-<tr>
-<td><code><a href="reference/pd_change_report.html">pd_change_report()</a></code></td>
-<td>Read-only staged dependency report; never loads household artifacts</td>
-</tr>
-</tbody>
-</table>
-</div>
-<div class="section level2">
-<h2 id="incremental-staged-pipeline">Incremental staged pipeline<a class="anchor" aria-label="anchor" href="#incremental-staged-pipeline"></a>
-</h2>
-<p>After auxiliary refresh and DLW acquisition/validation, run:</p>
-<div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">result</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/pd_run_pipeline.html">pd_run_pipeline</a></span><span class="op">(</span>verbose <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div>
-<p>The executor has exactly three durable nodes: <code>clean:&lt;survey_id&gt;</code>, <code>metadata:&lt;pip_id&gt;</code>, and <code>deflate:&lt;pip_id&gt;</code>. Internal load, PFW merge, recode, auxiliary attachment, and save functions are fingerprint components, not independent cached artifacts. Selected nodes are reported as current or stale/forced, then cached, runnable, successful, failed, skipped, or blocked. An unchanged rerun is fully cached and does not load cached household data.</p>
-<p>Stamp is authoritative for immutable artifact versions and exact receipts. The release-scoped C2 dependency manifest is the only pipdata-owned currentness and provenance index. A worker is successful only after its exact receipt, inventories, and manifest checkpoint are finalized. <code><a href="reference/pd_change_report.html">pd_change_report()</a></code> uses the same metadata-only facts for read-only inspection.</p>
-<p>Auxiliary invalidation uses exact keys. A Colombia 2018 CPI change runs only matching Colombia 2018 metadata and deflate nodes; another Colombia year and an unrelated country/year remain cached. <code>force = TRUE</code> rebuilds the full selected graph. <code>force_surveys</code> adds only selected survey or PIP chains while preserving independently stale work. Legacy state is never adopted implicitly: use <code>bootstrap = TRUE</code> and a restrictive <code>bootstrap_entities</code> canary before a complete baseline rebuild.</p>
-<p>Recoverable entity failures block only descendants. Integrity failures stop later writes. Restart creates a new authoritative plan from exact Stamp facts and the last valid manifest. There is no persisted run cursor and no exactly-once guarantee. Existing <code><a href="reference/pd_process_data.html">pd_process_data()</a></code> and <code><a href="reference/pd_deflate_pipeline.html">pd_deflate_pipeline()</a></code> signatures, aliases, positional behavior, and master inventory returns remain compatible; <code><a href="reference/pd_run_pipeline.html">pd_run_pipeline()</a></code> intentionally returns a compact <code>pipdata_pipeline_result</code>.</p>
-<p>Production must set <code>pipdata.dependency_manifest_path</code> to durable shared storage. Production activation is explicitly blocked until signed target Windows/SMB fencing and immutable unique-rename evidence are complete. Local temporary-directory tests do not satisfy this requirement.</p>
-</div>
-<div class="section level2">
-<h2 id="documentation">Documentation<a class="anchor" aria-label="anchor" href="#documentation"></a>
-</h2>
-<p>Browse the package documentation at <a href="https://pip-technical-team.github.io/pipdata/" class="uri">https://pip-technical-team.github.io/pipdata/</a>.</p>
-</div>
-<div class="section level2">
-<h2 id="license">License<a class="anchor" aria-label="anchor" href="#license"></a>
-</h2>
-<p>MIT</p>
-</div>
-</div>
+
   </main><aside class="col-md-3"><div class="license">
 <h2 data-toc-skip>License</h2>
 <ul class="list-unstyled">
