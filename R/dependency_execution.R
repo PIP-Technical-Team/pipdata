@@ -965,9 +965,15 @@ pd_snapshot_facts <- function(snapshot, manifest) {
       }
     }
 
-    old_components <- manifest$fingerprints[stage == row$stage[[1L]]]
+    # The rows are chosen by position. `table[stage == x]` would leave a
+    # search index on the stored table, and pd_revalidate_snapshot() compares
+    # the snapshot's fingerprints exactly: with an index on them, a run that
+    # starts from an earlier record stops with "code fingerprint changed".
+    old_components <- manifest$fingerprints[
+      which(manifest$fingerprints[["stage"]] == row$stage[[1L]])
+    ]
     new_components <- snapshot$fingerprints$components[
-      stage == row$stage[[1L]]
+      which(snapshot$fingerprints$components[["stage"]] == row$stage[[1L]])
     ]
     if (nrow(old_components)) {
       component_compare <- merge(
