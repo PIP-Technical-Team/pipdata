@@ -23,11 +23,15 @@ pd_change_report <- function(inv = pipload::load_gmd_valid_inv(verbose = FALSE),
                              master = pipload::load_pip_master_inventory(verbose = FALSE),
                              manifest = NULL,
                              context = pd_dependency_context()) {
+  # The report covers the surveys validated now, as a run does. A survey that
+  # was processed before and is not validated now has no work planned.
+  scope_surveys <- .filter_completed_dlw_validation_inventory(inv)$survey_id
   prepared <- pd_prepare_dependency_facts(
     inv = inv,
     master = master,
     context = context,
-    manifest = manifest
+    manifest = manifest,
+    scope_surveys = scope_surveys
   )
   snapshot <- prepared$snapshot
   plan <- pd_dependency_plan(
@@ -38,9 +42,7 @@ pd_change_report <- function(inv = pipload::load_gmd_valid_inv(verbose = FALSE),
     snapshot$fingerprints,
     snapshot = snapshot
   )
-  # The report covers the surveys validated now, as a run does. A survey that
-  # was processed before and is not validated now has no work planned.
-  plan <- pd_scope_plan(plan, snapshot$inventory$survey_id)
+  plan <- pd_scope_plan(plan, scope_surveys)
   print(plan)
   invisible(plan)
 }

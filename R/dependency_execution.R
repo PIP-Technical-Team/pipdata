@@ -268,7 +268,8 @@ pd_build_dependency_snapshot <- function(
   verbose = FALSE,
   aux = NULL,
   catalogs = NULL,
-  fingerprints = NULL
+  fingerprints = NULL,
+  scope_surveys = NULL
 ) {
   if (is.null(aux)) {
     aux <- pd_freeze_aux_snapshot(measures, verbose)
@@ -295,6 +296,10 @@ pd_build_dependency_snapshot <- function(
     fingerprints = fingerprints,
     captured_at = format(Sys.time(), tz = "UTC", usetz = TRUE)
   )
+  # Without a scope the facts of every survey are computed.
+  if (!is.null(scope_surveys)) {
+    snapshot$scope_surveys <- scope_surveys
+  }
   snapshot$current <- pd_snapshot_current(snapshot)
   return(snapshot)
 }
@@ -454,7 +459,8 @@ pd_prepare_dependency_facts <- function(
   verbose = FALSE,
   aux = NULL,
   catalogs = NULL,
-  fingerprints = NULL
+  fingerprints = NULL,
+  scope_surveys = NULL
 ) {
   if (!is.list(context) || !is.character(context$scope_id) ||
       length(context$scope_id) != 1L || is.na(context$scope_id) ||
@@ -487,7 +493,8 @@ pd_prepare_dependency_facts <- function(
     verbose = verbose,
     aux = aux,
     catalogs = catalogs,
-    fingerprints = fingerprints
+    fingerprints = fingerprints,
+    scope_surveys = scope_surveys
   )
   snapshot$facts <- pd_snapshot_facts(snapshot, manifest)
   snapshot$snapshot_identity <- pd_snapshot_identity(snapshot, manifest)
@@ -514,7 +521,8 @@ pd_refresh_execution_facts <- function(
     metadata_measures = execution$snapshot$metadata_measures,
     verbose = verbose,
     aux = execution$snapshot$aux,
-    fingerprints = execution$snapshot$fingerprints
+    fingerprints = execution$snapshot$fingerprints,
+    scope_surveys = scope_surveys
   )
   snapshot$facts <- pd_snapshot_facts(snapshot, execution$manifest)
   snapshot$snapshot_identity <- pd_snapshot_identity(
@@ -697,6 +705,12 @@ pd_snapshot_current <- function(snapshot) {
     data.table::data.table()
   }
   master <- snapshot$master
+  # With a scope, the facts of the surveys outside it are not computed. They
+  # have no work planned, and a survey outside the scope that cannot match
+  # its inputs (for example no PCE value for its year) must not stop the run.
+  if (!is.null(snapshot$scope_surveys) && nrow(master)) {
+    master <- master[survey_id %in% snapshot$scope_surveys]
+  }
   for (i in seq_len(nrow(master))) {
     row <- master[i]
     for (stage in c("metadata", "deflate")) {
@@ -1055,7 +1069,8 @@ pd_prepare_execution <- function(inv, master, context = pd_dependency_context(),
       context = context,
       measures = measures,
       metadata_measures = metadata_measures,
-      verbose = verbose
+      verbose = verbose,
+      scope_surveys = scope_surveys
     )
     snapshot <- prepared$snapshot
     plan <- pd_dependency_plan(
@@ -1153,7 +1168,8 @@ pd_prepare_execution_locked <- function(
     context = context,
     measures = measures,
     metadata_measures = metadata_measures,
-    verbose = verbose
+    verbose = verbose,
+    scope_surveys = scope_surveys
   )
   snapshot <- prepared$snapshot
   plan <- pd_dependency_plan(

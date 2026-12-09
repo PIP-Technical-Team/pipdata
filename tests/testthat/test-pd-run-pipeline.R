@@ -2118,3 +2118,28 @@ test_that("a country choice processes that country and leaves the others as they
   expect_identical(empty_run$result$counts$selected, 0L)
   expect_true(all(empty_run$counters$writes == 0L))
 })
+
+test_that("a survey outside the scope that cannot match its inputs does not stop the run", {
+  fixture <- c4_pipeline_fixture()
+  # Peru loses its PCE value: its inputs can no longer be matched.
+  c4_pipeline_change_aux(fixture, "pce", function(pce) {
+    pce[country_code != "PER"]
+  })
+  peru_before <- pipeline_country_rows(fixture$master, "PER")
+
+  # A run for Colombia does not look at Peru and has nothing to redo.
+  run <- c4_pipeline_run(fixture, countries = "COL")
+  expect_false(run$result$terminal)
+  expect_length(run$result$errors, 0L)
+  expect_true(all(c4_pipeline_units(run$result)$status == "cached"))
+  expect_true(all(run$counters$writes == 0L))
+  expect_identical(pipeline_country_rows(fixture$master, "PER"), peru_before)
+
+  # The same holds when Peru is not validated now.
+  not_validated_run <- c4_pipeline_run(
+    fixture, inv = fixture$inv[country_code == "COL"]
+  )
+  expect_false(not_validated_run$result$terminal)
+  expect_length(not_validated_run$result$errors, 0L)
+  expect_length(not_validated_run$result$warnings, 1L)
+})
