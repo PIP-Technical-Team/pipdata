@@ -132,8 +132,11 @@ test_that("V14 export and S3 registration delta is exact", {
     "uniq_vars_to_attr", "unq_obs_dt", "valid_aux_load", "valid_dlw_load",
     "vars_to_attr", "wbpip_clean"
   ))
-  expect_identical(exports, sort(c(baseline_exports, "pd_run_pipeline")))
-  expect_identical(setdiff(exports, baseline_exports), "pd_run_pipeline")
+  # Added on purpose since the baseline: the staged pipeline, and the report
+  # that compares PFW with the surveys that are available.
+  added_exports <- c("pd_completeness_report", "pd_run_pipeline")
+  expect_identical(exports, sort(c(baseline_exports, added_exports)))
+  expect_identical(setdiff(exports, baseline_exports), added_exports)
   expect_true("S3method(print,pipdata_pipeline_result)" %in% namespace)
   expect_identical(
     getS3method("print", "pipdata_pipeline_result", optional = TRUE),
