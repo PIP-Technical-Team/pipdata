@@ -52,6 +52,17 @@ pd_reconcile_inventory <- function(master, stage, results, survey_id = NULL,
       retained[, (column) := add[[column]]]
     }
     add <- retained
+    # A survey that is new to the list has no welfare type yet, and the
+    # metadata step needs one for every row. It is the fourth part of the
+    # output name, as in build_pip_inventory().
+    if ("welfare_type" %in% names(add)) {
+      type_of_row <- as.character(add$welfare_type)
+      missing_type <- is.na(type_of_row)
+      type_of_row[missing_type] <- pd_welfare_type_from_pip_id(
+        add$pip_id[missing_type]
+      )
+      data.table::set(add, j = "welfare_type", value = type_of_row)
+    }
     for (column in intersect(downstream, names(add))) {
       value <- if (column == "deflated") FALSE else NA
       data.table::set(add, j = column, value = value)
@@ -82,4 +93,18 @@ pd_reconcile_inventory <- function(master, stage, results, survey_id = NULL,
   }
   structure(list(success = TRUE, candidate = out, tombstones = tombstones,
                  reason = NA_character_), class = "pipdata_reconciliation")
+}
+
+# Welfare type of an output: the fourth part of its name, for example "INC"
+# in "COL_2024_GEIH_INC_ALL". NA when the name has fewer than four parts.
+pd_welfare_type_from_pip_id <- function(pip_id) {
+  parts <- strsplit(as.character(pip_id), "_", fixed = TRUE)
+
+  welfare_type <- vapply(
+    parts,
+    function(part) if (length(part) >= 4L) part[[4L]] else NA_character_,
+    character(1L)
+  )
+
+  return(welfare_type)
 }

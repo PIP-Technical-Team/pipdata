@@ -582,3 +582,46 @@ test_that("clean reconciliation adds a new survey with the columns of the list",
   expect_identical(out[pip_id == "p", country_code], "COL")
   expect_identical(out[pip_id == "p", version_id_data], "new")
 })
+
+test_that("clean reconciliation gives a new survey its welfare type", {
+  master <- data.table::data.table(
+    survey_id = "t", pip_id = "PRY_2021_EPH_CON_ALL", country_code = "PRY",
+    welfare_type = "CON", version_id_data = "other",
+    content_hash_data = "otherh"
+  )
+  # The results of the clean step carry no welfare type
+  result <- data.table::data.table(
+    survey_id = "s", pip_id = "COL_2024_GEIH_INC_ALL", country_code = "COL",
+    version_id = "new", content_hash = "newh", success = TRUE
+  )
+
+  out <- pd_reconcile_inventory(
+    master, "clean", result, "s", "COL_2024_GEIH_INC_ALL"
+  )$candidate
+
+  expect_identical(
+    out[pip_id == "COL_2024_GEIH_INC_ALL", welfare_type], "INC"
+  )
+  # A survey already in the list keeps the welfare type it has
+  expect_identical(
+    out[pip_id == "PRY_2021_EPH_CON_ALL", welfare_type], "CON"
+  )
+  again <- pd_reconcile_inventory(
+    out, "clean",
+    data.table::data.table(
+      survey_id = "t", pip_id = "PRY_2021_EPH_CON_ALL", version_id = "v2",
+      content_hash = "h2", success = TRUE
+    ),
+    "t", "PRY_2021_EPH_CON_ALL"
+  )$candidate
+  expect_identical(
+    again[pip_id == "PRY_2021_EPH_CON_ALL", welfare_type], "CON"
+  )
+})
+
+test_that("welfare type is the fourth part of the output name", {
+  expect_identical(
+    pd_welfare_type_from_pip_id(c("COL_2024_GEIH_INC_ALL", "p", NA)),
+    c("INC", NA, NA)
+  )
+})
