@@ -409,32 +409,39 @@ pd_snapshot_identity <- function(snapshot, manifest) {
   return(pd_hash_object(payload))
 }
 
-pd_assert_no_removed_surveys <- function(inv, master) {
+# Country of a survey: the first part of its ID, before the first "_".
+pd_survey_country <- function(survey_id) {
+  toupper(sub("_.*$", "", survey_id))
+}
+
+# Surveys that the shared survey list (master inventory) holds and the
+# completed validation of this run does not. They were processed in an
+# earlier run or release and are not validated now.
+#
+# A run works with what is available, so these surveys never stop it. Their
+# stored files and their rows in the shared list stay as they are; the caller
+# reports them. With `countries`, only surveys of those countries are listed.
+pd_surveys_not_validated <- function(inv, master, countries = NULL) {
   inv <- data.table::as.data.table(data.table::copy(inv))
   master <- data.table::as.data.table(data.table::copy(master))
   if (!nrow(master)) {
-    return(invisible(NULL))
+    return(character())
   }
   if (!"survey_id" %in% names(inv) || !"survey_id" %in% names(master)) {
     rlang::abort(
-      "Survey removal detection requires survey IDs in both inventories.",
+      "Listing surveys that are not validated requires survey IDs in both inventories.",
       class = "pipdata_dependency_facts_invalid"
     )
   }
-  completed_surveys <- sort(unique(inv$survey_id[!is.na(inv$survey_id)]))
-  prior_surveys <- sort(unique(master$survey_id[!is.na(master$survey_id)]))
-  removed_surveys <- setdiff(prior_surveys, completed_surveys)
-  if (length(removed_surveys)) {
-    rlang::abort(
-      paste(
-        "Completed validation no longer contains whole surveys:",
-        paste(removed_surveys, collapse = ", ")
-      ),
-      class = "pipdata_upstream_survey_removed",
-      removed_surveys = removed_surveys
-    )
+  completed_surveys <- unique(inv$survey_id[!is.na(inv$survey_id)])
+  prior_surveys <- unique(master$survey_id[!is.na(master$survey_id)])
+  not_validated <- sort(setdiff(prior_surveys, completed_surveys))
+  if (!is.null(countries)) {
+    not_validated <- not_validated[
+      pd_survey_country(not_validated) %in% countries
+    ]
   }
-  return(invisible(NULL))
+  return(not_validated)
 }
 
 pd_prepare_dependency_facts <- function(
@@ -447,8 +454,7 @@ pd_prepare_dependency_facts <- function(
   verbose = FALSE,
   aux = NULL,
   catalogs = NULL,
-  fingerprints = NULL,
-  check_removed_surveys = TRUE
+  fingerprints = NULL
 ) {
   if (!is.list(context) || !is.character(context$scope_id) ||
       length(context$scope_id) != 1L || is.na(context$scope_id) ||
@@ -466,9 +472,6 @@ pd_prepare_dependency_facts <- function(
   }
   inv <- .filter_completed_dlw_validation_inventory(inv)
   master <- data.table::as.data.table(data.table::copy(master))
-  if (isTRUE(check_removed_surveys)) {
-    pd_assert_no_removed_surveys(inv, master)
-  }
   if (is.null(manifest)) {
     manifest <- pd_manifest_read(context, allow_absent = TRUE)
   }
@@ -499,7 +502,8 @@ pd_refresh_execution_facts <- function(
   bootstrap = FALSE,
   bootstrap_entities = NULL,
   verbose = FALSE,
-  strict_bootstrap_selectors = FALSE
+  strict_bootstrap_selectors = FALSE,
+  scope_surveys = NULL
 ) {
   pd_assert_execution_refresh_fence(execution)
   snapshot <- pd_build_dependency_snapshot(
@@ -531,7 +535,8 @@ pd_refresh_execution_facts <- function(
     plan,
     bootstrap,
     bootstrap_entities,
-    strict_selectors = strict_bootstrap_selectors
+    strict_selectors = strict_bootstrap_selectors,
+    scope_surveys = scope_surveys
   )
   return(execution)
 }
@@ -1035,7 +1040,14 @@ pd_prepare_execution <- function(inv, master, context = pd_dependency_context(),
                                    metadata_measures = setdiff(
                                      measures, "pfw"
                                    )) {
-  check_removed_surveys <- is.data.frame(inv) && ncol(inv) > 0L
+  # With a validated list, the work list covers the surveys validated now.
+  # A caller that plans from the shared survey list alone passes a table
+  # without columns, and nothing is scoped.
+  scope_surveys <- if (is.data.frame(inv) && ncol(inv) > 0L) {
+    .filter_completed_dlw_validation_inventory(inv)$survey_id
+  } else {
+    NULL
+  }
   prepare_plan <- function() {
     prepared <- pd_prepare_dependency_facts(
       inv = inv,
@@ -1043,8 +1055,7 @@ pd_prepare_execution <- function(inv, master, context = pd_dependency_context(),
       context = context,
       measures = measures,
       metadata_measures = metadata_measures,
-      verbose = verbose,
-      check_removed_surveys = check_removed_surveys
+      verbose = verbose
     )
     snapshot <- prepared$snapshot
     plan <- pd_dependency_plan(
@@ -1057,7 +1068,12 @@ pd_prepare_execution <- function(inv, master, context = pd_dependency_context(),
       force_surveys,
       snapshot = snapshot
     )
-    plan <- pd_assert_bootstrap(plan, bootstrap, bootstrap_entities)
+    plan <- pd_assert_bootstrap(
+      plan,
+      bootstrap,
+      bootstrap_entities,
+      scope_surveys = scope_surveys
+    )
     list(prepared = prepared, plan = plan)
   }
   prepare_plan()
@@ -1077,7 +1093,8 @@ pd_prepare_execution <- function(inv, master, context = pd_dependency_context(),
       force_surveys = force_surveys,
       verbose = verbose,
       measures = measures,
-      metadata_measures = metadata_measures
+      metadata_measures = metadata_measures,
+      scope_surveys = scope_surveys
     ),
     error = function(cnd) {
       try(pd_lease_release(lease), silent = TRUE)
@@ -1127,7 +1144,8 @@ pd_prepare_execution_locked <- function(
   verbose = FALSE,
   measures = c("pfw", "cpi", "ppp", "pop", "gdp", "pce"),
   metadata_measures = c("cpi", "ppp", "pop"),
-  strict_bootstrap_selectors = FALSE
+  strict_bootstrap_selectors = FALSE,
+  scope_surveys = NULL
 ) {
   prepared <- pd_prepare_dependency_facts(
     inv = inv,
@@ -1135,8 +1153,7 @@ pd_prepare_execution_locked <- function(
     context = context,
     measures = measures,
     metadata_measures = metadata_measures,
-    verbose = verbose,
-    check_removed_surveys = TRUE
+    verbose = verbose
   )
   snapshot <- prepared$snapshot
   plan <- pd_dependency_plan(
@@ -1153,7 +1170,8 @@ pd_prepare_execution_locked <- function(
     plan,
     bootstrap,
     bootstrap_entities,
-    strict_selectors = strict_bootstrap_selectors
+    strict_selectors = strict_bootstrap_selectors,
+    scope_surveys = scope_surveys
   )
   manifest <- prepared$manifest
   if (inherits(manifest, "pipdata_manifest_absent")) {

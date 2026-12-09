@@ -16,7 +16,8 @@ test_that("required public storage APIs retain exact-version contracts", {
     names(formals(pd_run_pipeline)),
     c(
       "inv", "force", "verbose", "force_surveys", "bootstrap",
-      "bootstrap_entities", "checkpoint_size", "checkpoint_seconds", "recipes"
+      "bootstrap_entities", "checkpoint_size", "checkpoint_seconds", "recipes",
+      "countries"
     )
   )
 })
@@ -73,7 +74,8 @@ test_that("V14 touched APIs retain exact formals defaults and positional order",
     names(formals(pd_run_pipeline)),
     c(
       "inv", "force", "verbose", "force_surveys", "bootstrap",
-      "bootstrap_entities", "checkpoint_size", "checkpoint_seconds", "recipes"
+      "bootstrap_entities", "checkpoint_size", "checkpoint_seconds", "recipes",
+      "countries"
     )
   )
 

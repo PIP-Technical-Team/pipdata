@@ -3,7 +3,8 @@ test_that("pd_run_pipeline has the frozen public signature", {
     names(formals(pd_run_pipeline)),
     c(
       "inv", "force", "verbose", "force_surveys", "bootstrap",
-      "bootstrap_entities", "checkpoint_size", "checkpoint_seconds", "recipes"
+      "bootstrap_entities", "checkpoint_size", "checkpoint_seconds", "recipes",
+      "countries"
     )
   )
   expect_identical(formals(pd_run_pipeline)$inv, NULL)
@@ -14,6 +15,7 @@ test_that("pd_run_pipeline has the frozen public signature", {
   expect_identical(formals(pd_run_pipeline)$checkpoint_size, 25L)
   expect_identical(formals(pd_run_pipeline)$checkpoint_seconds, Inf)
   expect_identical(formals(pd_run_pipeline)$recipes, NULL)
+  expect_identical(formals(pd_run_pipeline)$countries, NULL)
 })
 
 test_that("pipeline pure guards precede lease and storage access", {
@@ -62,6 +64,14 @@ test_that("pipeline pure guards precede lease and storage access", {
   expect_error(
     pd_run_pipeline(checkpoint_seconds = 0),
     class = "pipdata_pipeline_argument_error"
+  )
+  expect_error(
+    pd_run_pipeline(countries = "COLOMBIA"),
+    class = "pipdata_dlw_argument_error"
+  )
+  expect_error(
+    pd_run_pipeline(countries = character()),
+    class = "pipdata_dlw_argument_error"
   )
   expect_identical(lease_calls, 0L)
   expect_identical(inventory_reads, 0L)
@@ -360,37 +370,65 @@ test_that("pipeline accepts ordered waves under one lease and fences cached retu
   )
 })
 
-test_that("post-lease survey removal releases lease before pipeline writes", {
+test_that("a survey not validated now is reported and the run goes on", {
   context <- pipeline_test_context()
+  full_plan <- pipeline_test_plan(context)
+  lease <- list(token = "lease", run_id = NA_character_)
   inventory <- pipeline_test_inventory()
   survey_id <- inventory$survey_id[[1L]]
-  removed_id <- "BOL_2021_EH_V01_M_V01_A_GMD_ALL"
+  not_validated_id <- "BOL_2021_EH_V01_M_V01_A_GMD_ALL"
+  # The survey enters the shared list between the two reads: the list read
+  # under the lease is the one that counts.
   masters <- list(
     data.table::data.table(survey_id = survey_id, pip_id = "P1"),
     data.table::data.table(
-      survey_id = c(survey_id, removed_id), pip_id = c("P1", "P2")
+      survey_id = c(survey_id, not_validated_id), pip_id = c("P1", "P2")
     )
   )
   master_reads <- 0L
   lease_releases <- 0L
   plan_calls <- 0L
-  worker_calls <- 0L
+  planned_scope <- NULL
+  refreshed_scopes <- list()
 
   testthat::local_mocked_bindings(
     pd_dependency_context = function(...) context,
-    pd_lease_acquire = function(...) list(token = "lease"),
+    pd_lease_acquire = function(context, run_id, ...) {
+      lease$run_id <<- run_id
+      lease
+    },
     pd_lease_release = function(...) {
       lease_releases <<- lease_releases + 1L
       invisible(NULL)
     },
-    pd_prepare_execution_locked = function(...) {
+    pd_prepare_execution_locked = function(..., lease, scope_surveys) {
       plan_calls <<- plan_calls + 1L
-      rlang::abort("must not plan")
+      planned_scope <<- scope_surveys
+      pipeline_test_execution(context, full_plan, lease)
     },
-    pd_run_clean_stage_prepared = function(...) {
-      worker_calls <<- worker_calls + 1L
-      rlang::abort("must not work")
+    pd_refresh_execution_facts = function(execution, ..., scope_surveys) {
+      refreshed_scopes[[length(refreshed_scopes) + 1L]] <<- scope_surveys
+      execution$plan <- full_plan
+      execution
     },
+    pd_assert_execution_fence = function(execution) invisible(execution),
+    pd_final_retained_manifest = function(execution) execution,
+    pd_run_clean_stage_prepared = function(
+      execution, actions, run_id, context, ...
+    ) {
+      pipeline_cached_core(execution, actions, context)
+    },
+    pd_run_metadata_stage_prepared = function(
+      execution, actions, run_id, context, ...
+    ) {
+      pipeline_cached_core(execution, actions, context)
+    },
+    pd_run_deflate_stage_prepared = function(
+      execution, actions, run_id, context, ...
+    ) {
+      pipeline_cached_core(execution, actions, context)
+    },
+    pd_log_pipeline_summary = function(result) invisible(result),
     .package = "pipdata"
   )
   testthat::local_mocked_bindings(
@@ -401,14 +439,29 @@ test_that("post-lease survey removal releases lease before pipeline writes", {
     .package = "pipload"
   )
 
-  expect_error(
-    pd_run_pipeline(inv = inventory, verbose = FALSE),
-    class = "pipdata_upstream_survey_removed"
-  )
+  result <- pd_run_pipeline(inv = inventory, verbose = FALSE)
+
+  # No stop: the run plans, works and ends as any other run.
+  expect_s3_class(result, "pipdata_pipeline_result")
+  expect_identical(result$status, "cached")
+  expect_false(result$terminal)
   expect_identical(master_reads, 2L)
+  expect_identical(plan_calls, 1L)
   expect_identical(lease_releases, 1L)
-  expect_identical(plan_calls, 0L)
-  expect_identical(worker_calls, 0L)
+
+  # The survey is listed in the report of the run.
+  expect_length(result$warnings, 1L)
+  warning_record <- result$warnings[[1L]]
+  expect_identical(warning_record$severity, "warning")
+  expect_identical(warning_record$code, "pipdata_surveys_not_validated")
+  expect_identical(warning_record$details$n_surveys, 1L)
+  expect_identical(warning_record$details$survey_ids, not_validated_id)
+  expect_identical(result$counts$warnings, 1L)
+  expect_length(result$errors, 0L)
+
+  # The work list is limited to the validated surveys at every step.
+  expect_identical(planned_scope, survey_id)
+  expect_identical(refreshed_scopes, list(survey_id, survey_id))
 })
 
 test_that("authoritative force selectors discard the pre-lease reverse map", {
@@ -1956,4 +2009,112 @@ test_that("V13 no-match and outside-selection auxiliary changes do no work", {
       after_tables$tombstones, before_tables$tombstones, info = name
     )
   }
+})
+
+# Rows of one country in the shared survey list, without the column
+# `latest_release_version_id`. That column is one value for the whole table
+# (the version of the release list written with it), so every write changes
+# it on every row. It says nothing about one survey.
+pipeline_country_rows <- function(master, country) {
+  rows <- data.table::copy(master[country_code == country])
+  if ("latest_release_version_id" %in% names(rows)) {
+    rows[, latest_release_version_id := NULL]
+  }
+  rows[]
+}
+
+test_that("a survey not validated now stays untouched through a real run", {
+  fixture <- c4_pipeline_fixture()
+  # The price change makes the 2018 surveys of both countries out of date.
+  c4_pipeline_change_aux(fixture, "cpi", function(cpi) {
+    cpi[
+      year == 2018L & survey_acronym %in% c("GEIH", "ENAHO"),
+      cpi_value := cpi_value + 1
+    ]
+    cpi
+  })
+  colombia <- fixture$inv[country_code == "COL"]
+  peru_id <- fixture$inv[country_code == "PER", survey_id]
+  peru_before <- pipeline_country_rows(fixture$master, "PER")
+  peru_pip <- peru_before$pip_id
+  target <- sort(fixture$master[
+    country_code == "COL" & surveyid_year == 2018L, pip_id
+  ])
+
+  # Only Colombia is validated now; Peru was processed before.
+  run <- c4_pipeline_run(fixture, inv = colombia)
+  units <- c4_pipeline_units(run$result)
+
+  expect_identical(run$result$status, "success")
+  expect_length(run$result$warnings, 1L)
+  expect_identical(
+    run$result$warnings[[1L]]$code, "pipdata_surveys_not_validated"
+  )
+  expect_identical(run$result$warnings[[1L]]$details$survey_ids, peru_id)
+
+  # Colombia is processed; nothing is planned, run or written for Peru.
+  expect_identical(sort(run$counters$workers$metadata), target)
+  expect_identical(sort(run$counters$workers$deflate), target)
+  expect_false(any(units$survey_id %in% peru_id))
+  expect_false(any(units$entity_id %in% peru_pip))
+  expect_false(any(grepl(peru_pip, names(run$counters$receipts), fixed = TRUE)))
+
+  # The rows of Peru are still in the shared survey list, unchanged.
+  expect_identical(pipeline_country_rows(fixture$master, "PER"), peru_before)
+  expect_setequal(
+    fixture$master$survey_id,
+    c(colombia$survey_id, peru_id)
+  )
+})
+
+test_that("a country choice processes that country and leaves the others as they are", {
+  fixture <- c4_pipeline_fixture()
+  c4_pipeline_change_aux(fixture, "cpi", function(cpi) {
+    cpi[
+      year == 2018L & survey_acronym %in% c("GEIH", "ENAHO"),
+      cpi_value := cpi_value + 1
+    ]
+    cpi
+  })
+  peru_id <- fixture$inv[country_code == "PER", survey_id]
+  peru_before <- pipeline_country_rows(fixture$master, "PER")
+  peru_pip <- peru_before$pip_id
+  colombia_target <- sort(fixture$master[
+    country_code == "COL" & surveyid_year == 2018L, pip_id
+  ])
+
+  # Every survey is validated; the choice is Colombia, in lower case.
+  run <- c4_pipeline_run(fixture, countries = "col")
+  units <- c4_pipeline_units(run$result)
+
+  expect_identical(run$result$status, "success")
+  expect_length(run$result$warnings, 0L)
+  expect_identical(sort(run$counters$workers$metadata), colombia_target)
+  expect_identical(sort(run$counters$workers$deflate), colombia_target)
+  expect_identical(
+    sort(unique(units$survey_id)),
+    sort(fixture$inv[country_code == "COL", survey_id])
+  )
+  expect_false(any(units$entity_id %in% peru_pip))
+  expect_identical(pipeline_country_rows(fixture$master, "PER"), peru_before)
+
+  # The work of Peru is not lost: a run for Peru finds it and does it.
+  peru_run <- c4_pipeline_run(fixture, countries = "PER")
+  expect_identical(peru_run$result$status, "success")
+  expect_identical(sort(peru_run$counters$workers$metadata), peru_pip)
+  expect_identical(sort(peru_run$counters$workers$deflate), peru_pip)
+  expect_identical(
+    sort(unique(c4_pipeline_units(peru_run$result)$survey_id)),
+    peru_id
+  )
+
+  # Now a run for all countries has nothing left to do.
+  all_run <- c4_pipeline_run(fixture)
+  expect_true(all(c4_pipeline_units(all_run$result)$status == "cached"))
+  expect_true(all(all_run$counters$writes == 0L))
+
+  # A country with no validated survey gives an empty run, not an error.
+  empty_run <- c4_pipeline_run(fixture, countries = "ZWE")
+  expect_identical(empty_run$result$counts$selected, 0L)
+  expect_true(all(empty_run$counters$writes == 0L))
 })

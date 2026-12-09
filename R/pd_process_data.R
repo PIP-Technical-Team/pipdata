@@ -163,7 +163,8 @@ pd_process_data <- function(
       force_surveys = force_surveys,
       bootstrap = bootstrap,
       bootstrap_entities = bootstrap_entities,
-      verbose = verbose
+      verbose = verbose,
+      scope_surveys = inv$survey_id
     )
   }
   metadata_actions <- data.table::copy(

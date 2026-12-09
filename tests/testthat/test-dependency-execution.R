@@ -402,30 +402,48 @@ test_that("snapshot identity is deterministic over metadata facts", {
   expect_false(identical(first_identity, pd_snapshot_identity(second, manifest)))
 })
 
-test_that("whole-survey removal is pure and blocks execution before lease", {
+test_that("a survey not validated now is listed and does not block planning", {
   completed <- make_dependency_validation_inventory()[1L]
   master <- data.table::data.table(
     survey_id = make_dependency_validation_inventory()$survey_id,
     pip_id = c("BOL_2020_EH_INC", "ZWE_2021_PICES_INC")
   )
   context <- list(scope_id = "scope")
-  lease_calls <- 0L
   household_reads <- 0L
 
-  condition <- rlang::catch_cnd(
-    pd_assert_no_removed_surveys(completed, master)
-  )
-  expect_s3_class(condition, "pipdata_upstream_survey_removed")
+  # The survey is listed, not signalled.
   expect_identical(
-    condition$removed_surveys,
+    pd_surveys_not_validated(completed, master),
     "ZWE_2021_PICES_V02_M_V01_A_GMD_ALL"
+  )
+  expect_identical(
+    pd_surveys_not_validated(completed, master, countries = "BOL"),
+    character()
+  )
+  expect_identical(
+    pd_surveys_not_validated(completed, master, countries = "ZWE"),
+    "ZWE_2021_PICES_V02_M_V01_A_GMD_ALL"
+  )
+  expect_identical(pd_surveys_not_validated(completed, master[0L]), character())
+  expect_error(
+    pd_surveys_not_validated(
+      completed, data.table::data.table(pip_id = "BOL_2020_EH_INC")
+    ),
+    class = "pipdata_dependency_facts_invalid"
   )
 
   testthat::local_mocked_bindings(
-    pd_lease_acquire = function(...) {
-      lease_calls <<- lease_calls + 1L
-      list()
+    pd_build_dependency_snapshot = function(inv, master, context, ...) {
+      list(
+        inventory = inv,
+        master = master,
+        context = context,
+        current = data.table::data.table(),
+        fingerprints = list()
+      )
     },
+    pd_snapshot_facts = function(...) data.table::data.table(),
+    pd_snapshot_identity = function(...) "snapshot-1",
     .package = "pipdata"
   )
   testthat::local_mocked_bindings(
@@ -436,12 +454,90 @@ test_that("whole-survey removal is pure and blocks execution before lease", {
     .package = "pipload"
   )
 
-  expect_error(
-    pd_prepare_execution(completed, master, context = context),
-    class = "pipdata_upstream_survey_removed"
+  # Fact preparation goes on, and the shared survey list keeps both surveys.
+  prepared <- pd_prepare_dependency_facts(
+    completed,
+    master,
+    context = context,
+    manifest = pd_empty_manifest(context)
   )
-  expect_identical(lease_calls, 0L)
+  expect_identical(prepared$snapshot$inventory$survey_id, completed$survey_id)
+  expect_identical(prepared$snapshot$master$survey_id, master$survey_id)
   expect_identical(household_reads, 0L)
+
+  # The work list holds the validated survey only: nothing is planned for the
+  # survey that is not validated now.
+  plan <- pd_dependency_plan(
+    prepared$snapshot$inventory,
+    prepared$snapshot$master,
+    prepared$manifest,
+    prepared$context,
+    list()
+  )
+  expect_true("ZWE_2021_PICES_V02_M_V01_A_GMD_ALL" %in% plan$actions$survey_id)
+  scoped <- pd_assert_bootstrap(
+    plan,
+    scope_surveys = completed$survey_id
+  )
+  expect_identical(
+    unique(scoped$actions$survey_id),
+    "BOL_2020_EH_V01_M_V01_A_GMD_ALL"
+  )
+  expect_identical(
+    scoped$actions[, .(stage, entity_id)],
+    data.table::data.table(
+      stage = c("clean", "deflate", "metadata"),
+      entity_id = c(
+        "BOL_2020_EH_V01_M_V01_A_GMD_ALL",
+        "BOL_2020_EH_INC",
+        "BOL_2020_EH_INC"
+      )
+    )
+  )
+})
+
+test_that("a scope set before the bootstrap check drops unknown provenance outside it", {
+  inv <- make_dependency_validation_inventory()[1L]
+  master <- data.table::data.table(
+    survey_id = make_dependency_validation_inventory()$survey_id,
+    pip_id = c("BOL_2020_EH_INC", "ZWE_2021_PICES_INC")
+  )
+  context <- list(scope_id = "scope")
+  snapshot <- list(facts = data.table::data.table(
+    stage = "metadata",
+    entity_id = "ZWE_2021_PICES_INC",
+    survey_id = "ZWE_2021_PICES_V02_M_V01_A_GMD_ALL",
+    pip_id = "ZWE_2021_PICES_INC",
+    reason = "unknown_provenance",
+    input = "manifest",
+    old = NA_character_,
+    new = NA_character_
+  ))
+  plan <- pd_dependency_plan(
+    inv, master, pd_empty_manifest(context), context, list(),
+    snapshot = snapshot
+  )
+
+  # Without a scope the unknown survey asks for a bootstrap.
+  expect_error(
+    pd_assert_bootstrap(plan),
+    class = "pipdata_bootstrap_required"
+  )
+  # Inside the scope nothing is unknown, so no bootstrap is needed.
+  scoped <- pd_assert_bootstrap(plan, scope_surveys = inv$survey_id)
+  expect_identical(nrow(scoped$reasons), 0L)
+  expect_false("ZWE_2021_PICES_INC" %in% scoped$actions$entity_id)
+  # A survey outside the scope cannot ask for a bootstrap.
+  expect_error(
+    pd_assert_bootstrap(
+      plan,
+      bootstrap = TRUE,
+      bootstrap_entities = "ZWE_2021_PICES_INC",
+      strict_selectors = TRUE,
+      scope_surveys = inv$survey_id
+    ),
+    class = "pipdata_bootstrap_selector_error"
+  )
 })
 
 test_that("execution rebuilds its authoritative plan after lease acquisition", {
