@@ -72,5 +72,5 @@ navbar:
     - github
   components:
     ecosystem:
-      text: PIP ecosystem
+      text: MetaPIP · Ecosystem
       href: https://pip-technical-team.github.io/metapip/
