@@ -13,9 +13,9 @@ cln_changes(changes)
 - changes:
 
   output from
-  [`pipaux::compare_aux_releases`](https://rdrr.io/pkg/pipaux/man/compare_aux_releases.html)
+  [`pipaux::compare_aux_releases`](https://pip-technical-team.github.io/pipaux/reference/compare_aux_releases.html)
   or
-  [`pipaux::compare_aux_vintages`](https://rdrr.io/pkg/pipaux/man/compare_aux_vintages.html)
+  [`pipaux::compare_aux_vintages`](https://pip-technical-team.github.io/pipaux/reference/compare_aux_vintages.html)
 
 ## Value
 

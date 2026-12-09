@@ -5,8 +5,30 @@ pipdata · Data pipeline
 Follow the path from DataLibWeb inputs to cleaned, deflated and
 validated survey data for poverty and inequality estimates.
 
-[Start here](#start-here)[Function
+[Install](#installation)[Start here](#start-here)[Function
 reference](https://pip-technical-team.github.io/pipdata/reference/index.md)
+
+Start here when harmonized survey files need to become inputs the
+estimation code can use. The package validates selected surveys,
+standardizes their structure, attaches metadata and deflates welfare.
+The incremental executor can run the stages selected by a validation
+inventory.
+
+## Installation
+
+Use R 4.4 or later. The installer follows the GitHub dependency
+revisions recorded in `DESCRIPTION`. Running the pipeline also requires
+DataLibWeb and PIP storage access.
+
+``` r
+
+if (!requireNamespace("pak", quietly = TRUE)) install.packages("pak")
+pak::pak("PIP-Technical-Team/pipdata@PROD", dependencies = NA)
+library(pipdata)
+```
+
+For coordinated setup and pinned versions, see the [MetaPIP setup
+guide](https://pip-technical-team.github.io/metapip/articles/getting-started.html).
 
 ## Start here
 
@@ -38,7 +60,37 @@ Follow cleaning, metadata and deflation.
 
 Inspect the input contract and stage results.
 
-## Installation
+## Where it fits
 
-For a coordinated installation, use the [MetaPIP setup
-guide](https://pip-technical-team.github.io/metapip/articles/getting-started.html).
+pipdata prepares harmonized surveys using auxiliary inputs managed by
+pipaux. Use pipload to access prepared data before estimating
+indicators.
+
+**From inputs to indicators** · Prepare data → Estimate indicators →
+Serve results
+
+### Prepare
+
+- [pipaux](https://pip-technical-team.github.io/pipaux/)
+- [pipdata](https://pip-technical-team.github.io/pipdata/)
+- [pipload](https://pip-technical-team.github.io/pipload/)
+
+### Estimate
+
+- [wbpip](https://pip-technical-team.github.io/wbpip/)
+- [pipster](https://pip-technical-team.github.io/pipster/)
+
+### Serve
+
+- [pipapi](https://pip-technical-team.github.io/pipapi/)
+
+### Set up and coordinate
+
+- [metapip](https://pip-technical-team.github.io/metapip/)
+- [pipfun](https://pip-technical-team.github.io/pipfun/)
+- [pipsystem](https://pip-technical-team.github.io/pipsystem/)
+
+### Test separately
+
+- [pipfaker (in
+  progress)](https://pip-technical-team.github.io/pipfaker/)
