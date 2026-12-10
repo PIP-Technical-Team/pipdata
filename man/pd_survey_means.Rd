@@ -40,13 +40,16 @@ file in the \code{"pip_means"} store through stamp. The price-adjusted file and
 version are saved as the table's parent.
 }
 \details{
-stamp decides what is current: a file is computed only when it has no
-saved mean, or when \code{\link[stamp:st_is_stale]{stamp::st_is_stale()}} says its price-adjusted file has
-a newer version than the one the saved mean was computed from. A change in
+stamp decides what is current: a saved mean is current when
+\code{\link[stamp:st_is_stale]{stamp::st_is_stale()}} says its price-adjusted file has no newer version,
+and the saved mean comes from the version the shared list names. Otherwise
+the mean is computed again; when the result equals the saved one, stamp
+does not save it again and the file is reported as current. A change in
 the mean function itself is not detected (plan decision D2).
 
 Grouped-data files (module \code{GROUP}) are listed, not computed. A file that
-fails is recorded with its reason, and the other files go on.
+fails is recorded with its reason, and the other files go on. A file with
+more than one price-adjusted version in the shared list fails.
 }
 \examples{
 \dontrun{
