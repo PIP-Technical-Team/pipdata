@@ -324,6 +324,37 @@ test_that("clean receipt-set canonicalization is symmetric and order stable", {
   )
 })
 
+test_that("clean fingerprints ignore the file address but not its version", {
+  # F25: a Mac run records the /Volumes address; the stamp catalog keeps the
+  # Windows address of the same file.
+  mac <- data.table::data.table(
+    pip_id = "P1", alias = "pip", artifact = "P1",
+    path = "/Volumes/pip-1/pip_data/surveys/P1.qs2",
+    version_id = "v1", content_hash = "h1", success = TRUE
+  )
+  windows <- data.table::copy(mac)[
+    , path := "\\\\w1wbgencifs01/pip/pip_data/surveys/p1.qs2"
+  ]
+  new_version <- data.table::copy(mac)[
+    , `:=`(version_id = "v2", content_hash = "h2")
+  ]
+
+  from_mac <- pd_clean_receipt_set(mac)
+  from_windows <- pd_clean_receipt_set(windows)
+  from_new_version <- pd_clean_receipt_set(new_version)
+
+  expect_identical(from_mac$output_hash, from_windows$output_hash)
+  expect_identical(
+    from_mac$output_version_id,
+    from_windows$output_version_id
+  )
+  expect_false(identical(from_mac$output_hash, from_new_version$output_hash))
+  expect_false(identical(
+    from_mac$output_version_id,
+    from_new_version$output_version_id
+  ))
+})
+
 test_that("checkpoint publishes finalized named rows and advances one stage", {
   fixture <- checkpoint_fixture(withr::local_tempdir())
   withr::defer(pd_lease_release(fixture$lease))

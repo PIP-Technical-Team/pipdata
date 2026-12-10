@@ -653,11 +653,18 @@ pd_clean_receipt_set <- function(receipts, expected_pip_ids = NULL) {
   }
   tuples <- rows[, ..required]
   data.table::setorder(tuples, pip_id)
+  # The fingerprints leave out `path`. The same stored file has a different
+  # address on each machine (the stamp catalog keeps the Windows address,
+  # a Mac run records its /Volumes address), so a path in the fingerprint
+  # made every run clean every file again (F25). Version and content hash
+  # identify the file.
   return(list(
     receipts = tuples,
     output_version_id = pd_hash_object(
-      tuples[, .(pip_id, alias, artifact, path, version_id)]
+      tuples[, .(pip_id, alias, artifact, version_id)]
     ),
-    output_hash = pd_hash_object(tuples)
+    output_hash = pd_hash_object(
+      tuples[, .(pip_id, alias, artifact, version_id, content_hash)]
+    )
   ))
 }
