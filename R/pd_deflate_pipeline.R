@@ -552,9 +552,14 @@ pd_execute_deflate <- function(inv_row, verbose) {
         return(list(success = FALSE, condition = condition))
       }
 
+      # The checkpoint compares the version and the content hash of both
+      # inputs with their committed receipts
+      # (pd_assert_checkpoint_provenance()), so all four are returned.
       c(list(stage = "deflate", pip_id = pip_id,
              data_version_id = inv_row$version_id_data,
+             data_hash = inv_row$content_hash_data,
              metadata_version_id = inv_row$version_id_metadata,
+             metadata_hash = inv_row$content_hash_metadata,
              input_hash = inv_row$input_hash,
              code_hash = inv_row$code_hash), receipt)
     },
