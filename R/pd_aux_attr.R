@@ -119,7 +119,7 @@ add_attr <- function(ls, measure, aux_data, keys) {
 #' Applies measure-specific filtering logic: CPI is filtered by
 #' country, year, and survey acronym; PPP by country only (with a
 #' computed `ppp_version` column); population, GDP, and PCE by
-#' country and year.
+#' country and year. The 2005 PPP round is left out of CPI and PPP.
 #'
 #' @param measure Character scalar. One of `"cpi"`, `"ppp"`, `"pop"`,
 #'   `"gdp"`, `"pce"`.
@@ -133,13 +133,20 @@ add_attr <- function(ls, measure, aux_data, keys) {
 #' @family pd_process_data pipeline
 #' @keywords internal
 filter_aux_data <- function(measure, aux_data, id) {
+  # PPP rounds that PIP does not use. The 2005 round has no organized PPP
+  # values and the CPI file has no value for it, so it is left out of every
+  # survey's CPI and PPP values (decision D11, 2026-12-10). A round that is
+  # kept must have a value: pd_validate_metadata_base() refuses a missing one.
+  excluded_ppp_rounds <- 2005L
+
   if (measure == "cpi") {
     # Filter for CPI data
     aux_data <- aux_data |>
       collapse::fsubset(
         country_code == id$country_code &
           year == id$surveyid_year &
-          survey_acronym == id$survey_acronym
+          survey_acronym == id$survey_acronym &
+          !cpi_year %in% excluded_ppp_rounds
       )
   } else if (measure == "ppp") {
     # Add ppp_version column (copy to avoid mutating by reference)
@@ -160,7 +167,8 @@ filter_aux_data <- function(measure, aux_data, id) {
     # Filter for PPP data
     aux_data <- aux_data |>
       collapse::fsubset(
-        country_code == id$country_code
+        country_code == id$country_code &
+          !ppp_year %in% excluded_ppp_rounds
       )
   } else if (measure %in% c("pop", "gdp", "pce")) {
     # Filter for population, GDP, and PCE data

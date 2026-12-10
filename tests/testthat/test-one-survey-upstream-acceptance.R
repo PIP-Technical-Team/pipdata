@@ -242,10 +242,12 @@ test_that("V3: exact validated raw pin survives a newer decoy and real clean met
   expect_identical(meta$welfare_type, "income")
   expect_identical(meta$distribution_type, "micro")
   expect_identical(meta$reporting_level, "1")
-  expect_identical(meta$cpi, c(`2005_national` = 1, `2011_national` = 1,
+  # The 2005 PPP round is in the auxiliary files and is left out of the
+  # survey's values (decision D11, 2026-12-10).
+  expect_identical(meta$cpi, c(`2011_national` = 1,
                               `2017_national` = 1.2, `2021_national` = 1.4))
   expect_identical(meta$ppp, c(
-    ppp_2005_01_01_national = 1, ppp_2011_01_01_national = 1.1,
+    ppp_2011_01_01_national = 1.1,
     ppp_2011_01_02_national = 1.2, ppp_2011_02_01_national = 1.3,
     ppp_2011_02_02_national = 1.35, ppp_2017_01_01_national = 1.4,
     ppp_2017_01_02_national = 1.5, ppp_2021_01_01_national = 1.6,

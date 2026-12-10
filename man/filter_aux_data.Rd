@@ -23,7 +23,7 @@ survey identifiers.
 Applies measure-specific filtering logic: CPI is filtered by
 country, year, and survey acronym; PPP by country only (with a
 computed \code{ppp_version} column); population, GDP, and PCE by
-country and year.
+country and year. The 2005 PPP round is left out of CPI and PPP.
 }
 \seealso{
 Other pd_process_data pipeline:
