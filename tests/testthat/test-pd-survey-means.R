@@ -19,8 +19,13 @@ local_mean_stores <- function(env = parent.frame()) {
     envir = env
   )
 
+  # stamp refuses to register a store name again for another folder, so the
+  # names an earlier test left behind are removed first.
   root <- withr::local_tempdir(.local_envir = env)
   for (alias in aliases) {
+    if (exists(alias, envir = registry, inherits = FALSE)) {
+      rm(list = alias, envir = registry)
+    }
     stamp::st_init(file.path(root, alias), alias = alias, verbose = FALSE)
   }
   invisible(root)

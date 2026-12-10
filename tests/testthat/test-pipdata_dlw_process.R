@@ -457,7 +457,7 @@ test_that("both-disabled wrapper skips folders and returns exact invisible resul
     "trustworthy", "alias", "stage", "version_id", "skipped",
     "reconciled", "condition_msg"
   ))
-  expect_identical(aliases, c("pip_deflated", "piplog"))
+  expect_identical(aliases, c("pip_deflated", "pip_means", "piplog"))
   expect_length(logs, 1L)
   expect_identical(names(logs[[1L]]), c(
     "info", "phase", "get_dlw_data", "validate_dlw_data", "outcome",
