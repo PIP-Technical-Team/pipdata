@@ -145,13 +145,17 @@ print.pipeline_context <- function(x, ...) {
 
 
 # Register the stores that pipfun::setup_working_release() does not: the
-# price-adjusted surveys and the logs. Both sit in the pipeline folder and
-# are shared by all releases.
+# price-adjusted surveys, the survey means and the logs. They sit in the
+# pipeline folder and are shared by all releases.
 .pd_register_pipeline_stores <- function(
   main_dir = getOption("pipfun.main_dir"),
   only_missing = FALSE
 ) {
-  stores <- c(pip_deflated = "pip_deflated", piplog = "pip_logs")
+  stores <- c(
+    pip_deflated = "pip_deflated",
+    pip_means    = "pip_means",
+    piplog       = "pip_logs"
+  )
   if (only_missing) {
     registered <- stamp::st_alias_list()$alias
     stores <- stores[!names(stores) %in% registered]

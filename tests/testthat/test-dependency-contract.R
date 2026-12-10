@@ -89,6 +89,7 @@ test_that("pipeline stores are registered, and only the missing ones on request"
     registered,
     c(
       pip_deflated = "C:/repo/pip_repository/pip_deflated",
+      pip_means    = "C:/repo/pip_repository/pip_means",
       piplog       = "C:/repo/pip_repository/pip_logs"
     )
   )
@@ -97,6 +98,9 @@ test_that("pipeline stores are registered, and only the missing ones on request"
   .pd_register_pipeline_stores("C:/repo", only_missing = TRUE)
   expect_identical(
     registered,
-    c(pip_deflated = "C:/repo/pip_repository/pip_deflated")
+    c(
+      pip_deflated = "C:/repo/pip_repository/pip_deflated",
+      pip_means    = "C:/repo/pip_repository/pip_means"
+    )
   )
 })
