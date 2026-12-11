@@ -255,6 +255,8 @@ utils::globalVariables(c(
   "pipeline_version_dlw",
   "rf_year",
   "reason",
+  "kind",
+  "measure",
   "reconstruct_base_metadata",
   "root",
   "school",

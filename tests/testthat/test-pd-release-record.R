@@ -1,0 +1,231 @@
+# Temporary stores for everything the release record lists. The stores that
+# were registered before the test are put back after it.
+local_record_stores <- function(env = parent.frame()) {
+  registry <- getFromNamespace(".stamp_aliases", "stamp")
+  aliases <- c(
+    "aux", "pip", "pip_meta", "pip_deflated", "pip_means", "pip_inv",
+    "piplog"
+  )
+  previous <- mget(aliases, envir = registry, ifnotfound = list(NULL))
+  withr::defer(
+    {
+      for (alias in aliases) {
+        if (is.null(previous[[alias]])) {
+          if (exists(alias, envir = registry, inherits = FALSE)) {
+            rm(list = alias, envir = registry)
+          }
+        } else {
+          assign(alias, previous[[alias]], envir = registry)
+        }
+      }
+    },
+    envir = env
+  )
+
+  # stamp refuses to register a store name again for another folder, so the
+  # names an earlier test left behind are removed first.
+  root <- withr::local_tempdir(.local_envir = env)
+  for (alias in aliases) {
+    if (exists(alias, envir = registry, inherits = FALSE)) {
+      rm(list = alias, envir = registry)
+    }
+    stamp::st_init(file.path(root, alias), alias = alias, verbose = FALSE)
+  }
+  invisible(root)
+}
+
+# Save one table and return its version and content hash.
+write_one <- function(x, id, alias) {
+  saved <- pipload::pip_write(x, id, alias = alias, verbose = FALSE)
+  return(list(
+    version_id = saved$version_id,
+    content_hash = saved$metadata$content_hash
+  ))
+}
+
+# CPI, PPP, population and a PFW that lists Colombia 2020. Peru 2020 is in
+# PFW with inpovcal 0: the release does not use it.
+write_aux <- function() {
+  write_one(data.table::data.table(cpi = 1), "cpi", "aux")
+  write_one(data.table::data.table(ppp = 2), "ppp", "aux")
+  write_one(data.table::data.table(pop = 3), "pop", "aux")
+  pfw <- data.table::data.table(
+    country_code = c("COL", "PER"),
+    surveyid_year = 2020L,
+    survey_acronym = c("GEIH", "ENAHO"),
+    inpovcal = c(1L, 0L)
+  )
+  write_one(pfw, "pfw", "aux")
+  invisible(NULL)
+}
+
+# One processed file: cleaned data, metadata and price-adjusted file, and
+# its row of the shared list.
+write_processed <- function(pip_id, welfare, weight) {
+  data <- write_one(
+    data.table::data.table(welfare = welfare, weight = weight),
+    pip_id,
+    "pip"
+  )
+  metadata <- write_one(
+    data.table::data.table(pip_id = pip_id),
+    pip_id,
+    "pip_meta"
+  )
+  deflated <- write_one(
+    data.table::data.table(welfare_ppp_2021_01_02 = welfare, weight = weight),
+    pip_id,
+    "pip_deflated"
+  )
+  data.table::data.table(
+    pip_id = pip_id,
+    version_id_data = data$version_id,
+    content_hash_data = data$content_hash,
+    version_id_metadata = metadata$version_id,
+    content_hash_metadata = metadata$content_hash,
+    version_id_deflated = deflated$version_id,
+    content_hash_deflated = deflated$content_hash
+  )
+}
+
+count_record_versions <- function() {
+  nrow(stamp::st_versions("pip_release_record.qs2", alias = "pip_inv"))
+}
+
+test_that("the record lists the release's files and reads them back", {
+  local_record_stores()
+  write_aux()
+  col_id <- "COL_2020_GEIH_INC_GPWG"
+  per_id <- "PER_2020_ENAHO_INC_GPWG"
+  master <- data.table::rbindlist(list(
+    write_processed(col_id, c(1, 3), c(1, 3)),
+    # Processed, but PFW does not use its survey (inpovcal 0).
+    write_processed(per_id, c(2, 2), c(1, 1))
+  ))
+  pd_survey_means(master = master, verbose = FALSE)
+
+  saved <- pd_release_record(master = master, verbose = FALSE)
+
+  record <- saved$record
+  expect_identical(saved$version_id, stamp::st_latest(
+    "pip_release_record.qs2",
+    alias = "pip_inv"
+  ))
+  expect_setequal(
+    paste(record$kind, record$pip_id),
+    c(
+      "aux cpi", "aux ppp", "aux pop", "aux pfw",
+      paste(c("data", "metadata", "deflated", "mean"), col_id)
+    )
+  )
+  expect_identical(
+    record[kind == "deflated", version_id],
+    master[pip_id == col_id, version_id_deflated]
+  )
+  expect_false(anyNA(record$content_hash))
+
+  # (1 * 1 + 3 * 3) / (1 + 3) = 2.5
+  expect_identical(pd_release_read(col_id, "mean")$mean, 2.5)
+  expect_identical(pd_release_read(col_id, "data")$welfare, c(1, 3))
+  expect_identical(pd_release_read("cpi", "aux")$cpi, 1)
+
+  # Outside the record: stops, whether the file exists or not.
+  expect_error(
+    pd_release_read(per_id, "mean"),
+    class = "pipdata_release_record_error"
+  )
+  expect_error(
+    pd_release_read("BRA_2020_PNADC_INC_GPWG", "mean"),
+    class = "pipdata_release_record_error"
+  )
+
+  # Only stamp's exact versions of the record are accepted.
+  expect_error(
+    pd_release_read(col_id, "mean", record_version = -1),
+    class = "pipdata_release_record_error"
+  )
+
+  # A country without processed files: nothing to record, nothing saved.
+  expect_error(
+    pd_release_record(countries = "BRA", master = master, verbose = FALSE),
+    class = "pipdata_release_record_error"
+  )
+
+  # Nothing changed: stamp keeps the saved record.
+  again <- pd_release_record(master = master, verbose = FALSE)
+  expect_identical(again$version_id, saved$version_id)
+  expect_identical(count_record_versions(), 1L)
+})
+
+test_that("an older record still reads the content it recorded", {
+  local_record_stores()
+  write_aux()
+  pip_id <- "COL_2020_GEIH_INC_GPWG"
+  master <- write_processed(pip_id, c(1, 3), c(1, 3))
+  pd_survey_means(master = master, verbose = FALSE)
+  first <- pd_release_record(master = master, verbose = FALSE)
+
+  # A newer price-adjusted file, its mean and a second record.
+  newer <- write_one(
+    data.table::data.table(welfare_ppp_2021_01_02 = c(1, 5), weight = c(1, 3)),
+    pip_id,
+    "pip_deflated"
+  )
+  master[, `:=`(
+    version_id_deflated = newer$version_id,
+    content_hash_deflated = newer$content_hash
+  )]
+
+  # The saved mean is still the older file's: the record stops.
+  expect_error(
+    pd_release_record(master = master, verbose = FALSE),
+    "another price-adjusted version",
+    class = "pipdata_release_record_error"
+  )
+  expect_identical(count_record_versions(), 1L)
+
+  pd_survey_means(master = master, verbose = FALSE)
+  second <- pd_release_record(master = master, verbose = FALSE)
+
+  expect_false(identical(first$version_id, second$version_id))
+  expect_identical(count_record_versions(), 2L)
+  # (1 * 1 + 5 * 3) / (1 + 3) = 4
+  expect_identical(pd_release_read(pip_id, "mean")$mean, 4)
+  expect_identical(
+    pd_release_read(pip_id, "mean", record_version = first$version_id)$mean,
+    2.5
+  )
+  expect_identical(
+    pd_release_read(
+      pip_id,
+      "deflated",
+      record_version = first$version_id
+    )$welfare_ppp_2021_01_02,
+    c(1, 3)
+  )
+})
+
+test_that("a processed file without its mean stops the record", {
+  local_record_stores()
+  write_aux()
+  ids <- c("COL_2020_GEIH_INC_GPWG", "COL_2020_GEIH_INC_GROUP")
+  master <- data.table::rbindlist(list(
+    write_processed(ids[[1L]], c(1, 3), c(1, 3)),
+    write_processed(ids[[2L]], c(1, 3), c(1, 3))
+  ))
+
+  # No means saved yet.
+  expect_error(
+    pd_release_record(master = master, verbose = FALSE),
+    ids[[1L]],
+    class = "pipdata_release_record_error"
+  )
+  expect_identical(count_record_versions(), 0L)
+
+  # With the means saved, the record goes through; a grouped file has no
+  # mean and needs none.
+  pd_survey_means(master = master, verbose = FALSE)
+  record <- pd_release_record(master = master, verbose = FALSE)$record
+  expect_identical(record[kind == "mean", pip_id], ids[[1L]])
+  expect_identical(nrow(record[pip_id == ids[[2L]]]), 3L)
+})
