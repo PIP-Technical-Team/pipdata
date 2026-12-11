@@ -571,7 +571,7 @@ test_that("standalone process adapter actively validates its metadata subset", {
   )
   testthat::local_mocked_bindings(
     load_pip_master_inventory = function(...) data.table::copy(master),
-    load_pip_data = function(pip_id, version, alias, verbose) list(
+    pip_read = function(pip_id, version, alias, verbose) list(
       pce = stats::setNames(5, "2020_national"),
       cpi = stats::setNames(1, "2017_national")
     ),
@@ -612,4 +612,52 @@ test_that("standalone process adapter actively validates its metadata subset", {
   ))
   expect_setequal(names(saved), c("pce", "cpi"))
   expect_identical(saved$pce, stats::setNames(6, "2020_national"))
+})
+
+test_that("clean worker records a survey that could not be saved", {
+  action <- data.table::data.table(
+    stage = "clean", entity_id = "survey", survey_id = "survey",
+    pip_id = NA_character_, action = "rebuild", input_hash = "input",
+    code_hash = "code", expected_pip_ids = list("P1")
+  )
+  execution <- list(
+    snapshot = list(aux = list(objects = list(pfw = data.table::data.table()))),
+    lease = list()
+  )
+  clean <- list(P1 = data.table::data.table(x = 1))
+
+  testthat::local_mocked_bindings(
+    inv_dlw_load = function(...) data.table::data.table(),
+    pd_cpfw_merge = function(...) data.table::data.table(),
+    pd_dlw_clean = function(...) clean,
+    pd_validate_clean_output = function(clean) invisible(clean),
+    pd_aux_attr = function(...) list(P1 = list()),
+    pd_assert_clean_output_set = function(...) "P1",
+    pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_save_receipt = function(...) {
+      list(
+        alias = "pip", artifact = "P1", path = NA_character_,
+        version_id = NA_character_, content_hash = NA_character_,
+        skipped = FALSE, success = FALSE,
+        error = "[EACCES] Failed to move: permission denied"
+      )
+    },
+    .package = "pipdata"
+  )
+
+  # The failed save is returned as a failure of this survey, not raised:
+  # the clean step then goes on with the next survey
+  result <- pd_execute_clean(
+    action,
+    data.table::data.table(
+      survey_id = "survey", status = "valid", data_available = "Yes"
+    ),
+    execution,
+    recode_spec = list()
+  )
+
+  expect_false(result$success)
+  expect_true(result$condition$recoverable)
+  expect_true("pipdata_clean_receipt_invalid" %in% result$condition$classes)
+  expect_match(result$condition$message, "permission denied", fixed = TRUE)
 })

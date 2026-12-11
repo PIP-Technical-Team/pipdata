@@ -23,6 +23,7 @@ Imports:
     pipaux,
     pipfun (>= 1.0.1),
     pipload (>= 0.2.0.9005),
+    pipster,
     purrr,
     rlang,
     wbpip (>= 0.0.3),
@@ -46,6 +47,7 @@ Remotes:
     github::PIP-Technical-Team/pipfun@c31f7f12b346f4a5dd25813cbf0724443aacd651,
     github::PIP-Technical-Team/pipaux@088d7fcde073d4a92b80c6364cf9fcc43cad47f0,
     worldbank/dlw,
-    github::randrescastaneda/stamp@95890411e8bf9db842593c2b0ab68ec4f2a66b25
+    github::randrescastaneda/stamp@95890411e8bf9db842593c2b0ab68ec4f2a66b25,
+    github::PIP-Technical-Team/pipster@1a3555647f7389f0e7e19ac24abba959181970e0
 URL: https://pip-technical-team.github.io/pipdata/
 Config/roxygen2/version: 8.0.0

@@ -163,7 +163,8 @@ pd_process_data <- function(
       force_surveys = force_surveys,
       bootstrap = bootstrap,
       bootstrap_entities = bootstrap_entities,
-      verbose = verbose
+      verbose = verbose,
+      scope_surveys = inv$survey_id
     )
   }
   metadata_actions <- data.table::copy(
@@ -262,7 +263,10 @@ pd_execute_clean <- function(action, inv_row, execution, recode_spec,
     receipts <- data.table::rbindlist(receipts, fill = TRUE)
     if (nrow(receipts) != length(expected) || any(!receipts$success)) {
       rlang::abort(
-        "Clean artifact receipt was not verified.",
+        pd_receipt_failure_message(
+          "Clean artifact receipt was not verified.",
+          receipts$error[!receipts$success]
+        ),
         class = "pipdata_clean_receipt_invalid"
       )
     }

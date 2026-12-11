@@ -324,6 +324,37 @@ test_that("clean receipt-set canonicalization is symmetric and order stable", {
   )
 })
 
+test_that("clean fingerprints ignore the file address but not its version", {
+  # F25: a Mac run records the /Volumes address; the stamp catalog keeps the
+  # Windows address of the same file.
+  mac <- data.table::data.table(
+    pip_id = "P1", alias = "pip", artifact = "P1",
+    path = "/Volumes/pip-1/pip_data/surveys/P1.qs2",
+    version_id = "v1", content_hash = "h1", success = TRUE
+  )
+  windows <- data.table::copy(mac)[
+    , path := "\\\\w1wbgencifs01/pip/pip_data/surveys/p1.qs2"
+  ]
+  new_version <- data.table::copy(mac)[
+    , `:=`(version_id = "v2", content_hash = "h2")
+  ]
+
+  from_mac <- pd_clean_receipt_set(mac)
+  from_windows <- pd_clean_receipt_set(windows)
+  from_new_version <- pd_clean_receipt_set(new_version)
+
+  expect_identical(from_mac$output_hash, from_windows$output_hash)
+  expect_identical(
+    from_mac$output_version_id,
+    from_windows$output_version_id
+  )
+  expect_false(identical(from_mac$output_hash, from_new_version$output_hash))
+  expect_false(identical(
+    from_mac$output_version_id,
+    from_new_version$output_version_id
+  ))
+})
+
 test_that("checkpoint publishes finalized named rows and advances one stage", {
   fixture <- checkpoint_fixture(withr::local_tempdir())
   withr::defer(pd_lease_release(fixture$lease))
@@ -527,4 +558,101 @@ test_that("finalized named provenance matches committed receipts and code", {
 
   run_case("invented-data-v2", "invented-data-h2", "metadata-code-h1")
   run_case("data-v1", "data-h1", "invented-metadata-code-h2")
+})
+
+test_that("clean reconciliation keeps the columns of the list", {
+  master <- data.table::data.table(
+    survey_id = c("s", "t"), pip_id = c("p", "q"),
+    country_code = c("COL", "PRY"), year = c(2020L, 2021L),
+    version_id_data = c("old", "other"),
+    content_hash_data = c("oldh", "otherh"),
+    version_id_metadata = c("m", "n"), deflated = TRUE,
+    first_release_version_id = c("first", "first2"),
+    latest_release_version_id = "latest"
+  )
+  # The results share columns with the list (country_code, year) and have
+  # one the list does not have (file_path)
+  result <- data.table::data.table(
+    survey_id = "s", pip_id = "p", country_code = "COL", year = 2020L,
+    file_path = "only/in/results", version_id = "new", content_hash = "newh",
+    success = TRUE
+  )
+
+  out <- pd_reconcile_inventory(master, "clean", result, "s", "p")$candidate
+
+  expect_identical(names(out), names(master))
+  expect_identical(nrow(out), 2L)
+  expect_identical(out[pip_id == "p", version_id_data], "new")
+  expect_identical(out[pip_id == "p", content_hash_data], "newh")
+  expect_identical(out[pip_id == "p", first_release_version_id], "first")
+  expect_true(is.na(out[pip_id == "p", version_id_metadata]))
+  expect_equal(
+    as.list(out[pip_id == "q"]), as.list(master[pip_id == "q"])
+  )
+
+  # A second checkpoint of the same survey adds no column either
+  again <- pd_reconcile_inventory(out, "clean", result, "s", "p")$candidate
+  expect_identical(names(again), names(master))
+})
+
+test_that("clean reconciliation adds a new survey with the columns of the list", {
+  master <- data.table::data.table(
+    survey_id = "t", pip_id = "q", country_code = "PRY",
+    version_id_data = "other", content_hash_data = "otherh"
+  )
+  result <- data.table::data.table(
+    survey_id = "s", pip_id = "p", country_code = "COL",
+    file_path = "only/in/results", version_id = "new", content_hash = "newh",
+    success = TRUE
+  )
+
+  out <- pd_reconcile_inventory(master, "clean", result, "s", "p")$candidate
+
+  expect_identical(names(out), names(master))
+  expect_identical(out$pip_id, c("p", "q"))
+  expect_identical(out[pip_id == "p", country_code], "COL")
+  expect_identical(out[pip_id == "p", version_id_data], "new")
+})
+
+test_that("clean reconciliation gives a new survey its welfare type", {
+  master <- data.table::data.table(
+    survey_id = "t", pip_id = "PRY_2021_EPH_CON_ALL", country_code = "PRY",
+    welfare_type = "CON", version_id_data = "other",
+    content_hash_data = "otherh"
+  )
+  # The results of the clean step carry no welfare type
+  result <- data.table::data.table(
+    survey_id = "s", pip_id = "COL_2024_GEIH_INC_ALL", country_code = "COL",
+    version_id = "new", content_hash = "newh", success = TRUE
+  )
+
+  out <- pd_reconcile_inventory(
+    master, "clean", result, "s", "COL_2024_GEIH_INC_ALL"
+  )$candidate
+
+  expect_identical(
+    out[pip_id == "COL_2024_GEIH_INC_ALL", welfare_type], "INC"
+  )
+  # A survey already in the list keeps the welfare type it has
+  expect_identical(
+    out[pip_id == "PRY_2021_EPH_CON_ALL", welfare_type], "CON"
+  )
+  again <- pd_reconcile_inventory(
+    out, "clean",
+    data.table::data.table(
+      survey_id = "t", pip_id = "PRY_2021_EPH_CON_ALL", version_id = "v2",
+      content_hash = "h2", success = TRUE
+    ),
+    "t", "PRY_2021_EPH_CON_ALL"
+  )$candidate
+  expect_identical(
+    again[pip_id == "PRY_2021_EPH_CON_ALL", welfare_type], "CON"
+  )
+})
+
+test_that("welfare type is the fourth part of the output name", {
+  expect_identical(
+    pd_welfare_type_from_pip_id(c("COL_2024_GEIH_INC_ALL", "p", NA)),
+    c("INC", NA, NA)
+  )
 })

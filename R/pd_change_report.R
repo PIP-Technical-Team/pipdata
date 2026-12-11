@@ -4,6 +4,8 @@
 #'   planning, only `data_available = "Yes"` rows with status `"valid"`
 #'   are retained (`status == "invalid"` and recognized legacy blank/`"No"`
 #'   retry rows are excluded, while malformed completed rows abort).
+#'   The report covers these surveys only: a survey in `master` that is not
+#'   validated now has no work planned and is left as it is.
 #' @param master PIP master inventory metadata.
 #' @param manifest Optional dependency manifest.
 #' @param context Optional resolved dependency context.
@@ -21,11 +23,15 @@ pd_change_report <- function(inv = pipload::load_gmd_valid_inv(verbose = FALSE),
                              master = pipload::load_pip_master_inventory(verbose = FALSE),
                              manifest = NULL,
                              context = pd_dependency_context()) {
+  # The report covers the surveys validated now, as a run does. A survey that
+  # was processed before and is not validated now has no work planned.
+  scope_surveys <- .filter_completed_dlw_validation_inventory(inv)$survey_id
   prepared <- pd_prepare_dependency_facts(
     inv = inv,
     master = master,
     context = context,
-    manifest = manifest
+    manifest = manifest,
+    scope_surveys = scope_surveys
   )
   snapshot <- prepared$snapshot
   plan <- pd_dependency_plan(
@@ -36,6 +42,7 @@ pd_change_report <- function(inv = pipload::load_gmd_valid_inv(verbose = FALSE),
     snapshot$fingerprints,
     snapshot = snapshot
   )
+  plan <- pd_scope_plan(plan, scope_surveys)
   print(plan)
   invisible(plan)
 }

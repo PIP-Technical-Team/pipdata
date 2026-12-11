@@ -79,7 +79,13 @@ dlw_clean.pipmd <- function(df, verbose = getOption("pipdata.verbose", TRUE),
   # Spec lives in inst/extdata/recode_spec.yml; auto-synced to stamp on change
   md <- apply_recode_spec(md, verbose = verbose, recode_spec = recode_spec)
 
+  # Drops the rows with a missing or negative welfare value
   md <- wbpip_clean(md)
+
+  # Welfare is checked here, after the drop, so that a survey with a few
+  # rows without welfare is cleaned and not refused
+  check_wlf(md)
+
   md <- pip_vars(md)
 
   return(md)
@@ -182,6 +188,10 @@ format_wgt <- function(dt) {
 
 #' Format welfare variable for micro data
 #'
+#' Converts welfare to a daily number. Rows with a missing welfare value are
+#' kept: [wbpip_clean()] drops them later and [check_wlf()] checks what is
+#' left.
+#'
 #' @inheritParams dlw_clean
 #'
 #' @return data.table
@@ -204,17 +214,38 @@ format_wlf <- function(dt) {
 
   dt[, welfare := welfare / 365]
 
-  if (!nrow(dt) || !all(is.finite(dt$welfare))) {
-    rlang::abort(
-      "Formatted welfare column contains missing or non-finite values.",
-      class = c("pipdata_clean_validation_error", "piperr")
-    )
-  }
-
   #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   # Return   ---------
   #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   return(dt)
+
+}
+
+#' Check the welfare variable of micro data after the drop step
+#'
+#' Runs after [wbpip_clean()], the step that drops the rows with a missing or
+#' negative welfare value. The survey is refused when no row is left or when
+#' a welfare value is still not finite (for example `Inf`).
+#'
+#' @param dt data.table with micro data and a `welfare` column.
+#'
+#' @return `dt`, invisibly. Aborts with class
+#'   `c("pipdata_clean_validation_error", "piperr")` when the check fails.
+#'
+#' @keywords internal
+check_wlf <- function(dt) {
+
+  if (!nrow(dt) || !all(is.finite(dt$welfare))) {
+    rlang::abort(
+      paste(
+        "Welfare column is empty or contains non-finite values after the",
+        "rows with a missing welfare value were dropped."
+      ),
+      class = c("pipdata_clean_validation_error", "piperr")
+    )
+  }
+
+  return(invisible(dt))
 
 }
 

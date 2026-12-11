@@ -18,6 +18,12 @@
 #' @family pd_process_data pipeline
 #' @export
 inv_dlw_load <- function(inv) {
+  # Survey files carry Stata-style labelled columns (class haven_labelled).
+  # Their methods live in haven. In a session where haven is not loaded yet,
+  # for example one that only processes and never downloads, cleaning stopped
+  # with "Can't convert <haven_labelled> to <character>".
+  loadNamespace("haven")
+
   survey_id <- inv[["survey_id"]]
   version <- inv[["latest_version_id"]]
   file_path <- inv[["file_path"]]

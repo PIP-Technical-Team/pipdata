@@ -227,8 +227,57 @@ pd_engine_run <- function(recipes, verbose = FALSE) {
       "Completed validation inventory contains duplicate survey IDs."
     )
   }
+  # The newest version is chosen among all the files that were checked, valid
+  # or not, as last_ver_inv() does on the older route. When the newest
+  # version of a survey and module is not valid, an older valid version does
+  # not take its place.
+  completed <- pd_newest_survey_versions(completed)
   completed <- completed[status == "valid" & data_available == "Yes"]
   completed[]
+}
+
+# Keep the newest version of each survey and module: the highest master
+# version, then the highest alternative version (for example V01_M_V06_A is
+# master version 1, alternative version 6). The name of a cleaned output has
+# no version in it, so two versions of one survey and module would write the
+# same output. This is the rule of last_ver_inv() on the older route.
+pd_newest_survey_versions <- function(inv) {
+  if (!nrow(inv)) {
+    return(inv)
+  }
+  # "V06" and "v06" are the same version: compare the number, not the text.
+  version_number <- function(version) {
+    suppressWarnings(as.integer(gsub("[^0-9]", "", version)))
+  }
+  versions <- data.table::data.table(
+    row = seq_len(nrow(inv)),
+    country_code = toupper(inv$country_code),
+    surveyid_year = inv$surveyid_year,
+    survey_acronym = toupper(inv$survey_acronym),
+    module = toupper(inv$module),
+    tool = toupper(inv$tool),
+    master_version = version_number(inv$vermast),
+    alternative_version = version_number(inv$veralt)
+  )
+  if (anyNA(versions$master_version) || anyNA(versions$alternative_version)) {
+    .abort_dlw_validation_inventory_schema(
+      "Validation inventory versions must contain a number, for example V01."
+    )
+  }
+  survey_module <- c(
+    "country_code", "surveyid_year", "survey_acronym", "module", "tool"
+  )
+  versions <- versions[
+    ,
+    .SD[master_version == max(master_version)],
+    by = survey_module
+  ]
+  versions <- versions[
+    ,
+    .SD[alternative_version == max(alternative_version)],
+    by = survey_module
+  ]
+  return(inv[sort(versions$row)])
 }
 
 pd_freeze_aux_snapshot <- function(measures, verbose = FALSE) {
@@ -268,7 +317,8 @@ pd_build_dependency_snapshot <- function(
   verbose = FALSE,
   aux = NULL,
   catalogs = NULL,
-  fingerprints = NULL
+  fingerprints = NULL,
+  scope_surveys = NULL
 ) {
   if (is.null(aux)) {
     aux <- pd_freeze_aux_snapshot(measures, verbose)
@@ -295,6 +345,10 @@ pd_build_dependency_snapshot <- function(
     fingerprints = fingerprints,
     captured_at = format(Sys.time(), tz = "UTC", usetz = TRUE)
   )
+  # Without a scope the facts of every survey are computed.
+  if (!is.null(scope_surveys)) {
+    snapshot$scope_surveys <- scope_surveys
+  }
   snapshot$current <- pd_snapshot_current(snapshot)
   return(snapshot)
 }
@@ -409,32 +463,39 @@ pd_snapshot_identity <- function(snapshot, manifest) {
   return(pd_hash_object(payload))
 }
 
-pd_assert_no_removed_surveys <- function(inv, master) {
+# Country of a survey: the first part of its ID, before the first "_".
+pd_survey_country <- function(survey_id) {
+  toupper(sub("_.*$", "", survey_id))
+}
+
+# Surveys that the shared survey list (master inventory) holds and the
+# completed validation of this run does not. They were processed in an
+# earlier run or release and are not validated now.
+#
+# A run works with what is available, so these surveys never stop it. Their
+# stored files and their rows in the shared list stay as they are; the caller
+# reports them. With `countries`, only surveys of those countries are listed.
+pd_surveys_not_validated <- function(inv, master, countries = NULL) {
   inv <- data.table::as.data.table(data.table::copy(inv))
   master <- data.table::as.data.table(data.table::copy(master))
   if (!nrow(master)) {
-    return(invisible(NULL))
+    return(character())
   }
   if (!"survey_id" %in% names(inv) || !"survey_id" %in% names(master)) {
     rlang::abort(
-      "Survey removal detection requires survey IDs in both inventories.",
+      "Listing surveys that are not validated requires survey IDs in both inventories.",
       class = "pipdata_dependency_facts_invalid"
     )
   }
-  completed_surveys <- sort(unique(inv$survey_id[!is.na(inv$survey_id)]))
-  prior_surveys <- sort(unique(master$survey_id[!is.na(master$survey_id)]))
-  removed_surveys <- setdiff(prior_surveys, completed_surveys)
-  if (length(removed_surveys)) {
-    rlang::abort(
-      paste(
-        "Completed validation no longer contains whole surveys:",
-        paste(removed_surveys, collapse = ", ")
-      ),
-      class = "pipdata_upstream_survey_removed",
-      removed_surveys = removed_surveys
-    )
+  completed_surveys <- unique(inv$survey_id[!is.na(inv$survey_id)])
+  prior_surveys <- unique(master$survey_id[!is.na(master$survey_id)])
+  not_validated <- sort(setdiff(prior_surveys, completed_surveys))
+  if (!is.null(countries)) {
+    not_validated <- not_validated[
+      pd_survey_country(not_validated) %in% countries
+    ]
   }
-  return(invisible(NULL))
+  return(not_validated)
 }
 
 pd_prepare_dependency_facts <- function(
@@ -448,7 +509,7 @@ pd_prepare_dependency_facts <- function(
   aux = NULL,
   catalogs = NULL,
   fingerprints = NULL,
-  check_removed_surveys = TRUE
+  scope_surveys = NULL
 ) {
   if (!is.list(context) || !is.character(context$scope_id) ||
       length(context$scope_id) != 1L || is.na(context$scope_id) ||
@@ -466,9 +527,6 @@ pd_prepare_dependency_facts <- function(
   }
   inv <- .filter_completed_dlw_validation_inventory(inv)
   master <- data.table::as.data.table(data.table::copy(master))
-  if (isTRUE(check_removed_surveys)) {
-    pd_assert_no_removed_surveys(inv, master)
-  }
   if (is.null(manifest)) {
     manifest <- pd_manifest_read(context, allow_absent = TRUE)
   }
@@ -484,7 +542,8 @@ pd_prepare_dependency_facts <- function(
     verbose = verbose,
     aux = aux,
     catalogs = catalogs,
-    fingerprints = fingerprints
+    fingerprints = fingerprints,
+    scope_surveys = scope_surveys
   )
   snapshot$facts <- pd_snapshot_facts(snapshot, manifest)
   snapshot$snapshot_identity <- pd_snapshot_identity(snapshot, manifest)
@@ -499,7 +558,8 @@ pd_refresh_execution_facts <- function(
   bootstrap = FALSE,
   bootstrap_entities = NULL,
   verbose = FALSE,
-  strict_bootstrap_selectors = FALSE
+  strict_bootstrap_selectors = FALSE,
+  scope_surveys = NULL
 ) {
   pd_assert_execution_refresh_fence(execution)
   snapshot <- pd_build_dependency_snapshot(
@@ -510,7 +570,8 @@ pd_refresh_execution_facts <- function(
     metadata_measures = execution$snapshot$metadata_measures,
     verbose = verbose,
     aux = execution$snapshot$aux,
-    fingerprints = execution$snapshot$fingerprints
+    fingerprints = execution$snapshot$fingerprints,
+    scope_surveys = scope_surveys
   )
   snapshot$facts <- pd_snapshot_facts(snapshot, execution$manifest)
   snapshot$snapshot_identity <- pd_snapshot_identity(
@@ -531,7 +592,8 @@ pd_refresh_execution_facts <- function(
     plan,
     bootstrap,
     bootstrap_entities,
-    strict_selectors = strict_bootstrap_selectors
+    strict_selectors = strict_bootstrap_selectors,
+    scope_surveys = scope_surveys
   )
   return(execution)
 }
@@ -692,6 +754,12 @@ pd_snapshot_current <- function(snapshot) {
     data.table::data.table()
   }
   master <- snapshot$master
+  # With a scope, the facts of the surveys outside it are not computed. They
+  # have no work planned, and a survey outside the scope that cannot match
+  # its inputs (for example no PCE value for its year) must not stop the run.
+  if (!is.null(snapshot$scope_surveys) && nrow(master)) {
+    master <- master[survey_id %in% snapshot$scope_surveys]
+  }
   for (i in seq_len(nrow(master))) {
     row <- master[i]
     for (stage in c("metadata", "deflate")) {
@@ -897,9 +965,15 @@ pd_snapshot_facts <- function(snapshot, manifest) {
       }
     }
 
-    old_components <- manifest$fingerprints[stage == row$stage[[1L]]]
+    # The rows are chosen by position. `table[stage == x]` would leave a
+    # search index on the stored table, and pd_revalidate_snapshot() compares
+    # the snapshot's fingerprints exactly: with an index on them, a run that
+    # starts from an earlier record stops with "code fingerprint changed".
+    old_components <- manifest$fingerprints[
+      which(manifest$fingerprints[["stage"]] == row$stage[[1L]])
+    ]
     new_components <- snapshot$fingerprints$components[
-      stage == row$stage[[1L]]
+      which(snapshot$fingerprints$components[["stage"]] == row$stage[[1L]])
     ]
     if (nrow(old_components)) {
       component_compare <- merge(
@@ -957,18 +1031,26 @@ pd_revalidate_snapshot <- function(snapshot, advanced_receipts = NULL) {
     rows <- data.table::as.data.table(expected[[alias]])
     current <- data.table::as.data.table(stamp::st_catalog_query(alias = alias))
     if (!nrow(rows)) next
+    # The receipt of a file saved in this run names the file by its address
+    # on this machine. The catalog can hold another spelling of the same
+    # address, so the two are matched by pd_catalog_path(), once per store.
+    saved_paths <- if (has_advanced_paths) {
+      advanced$path[advanced$alias %in% alias]
+    } else {
+      character()
+    }
+    saved_catalog_paths <- pd_catalog_path(saved_paths, rows$path)
     for (i in seq_len(nrow(rows))) {
       row <- rows[i]
       exact <- current[
         path == row$path & version_id == row$version_id &
           content_hash == row$content_hash
       ]
-      advanced_path <- has_advanced_paths && nrow(advanced[
-        advanced$alias == alias & advanced$path == row$path
-      ]) > 0L
+      saved_path <- saved_paths[saved_catalog_paths %in% row$path]
+      advanced_path <- length(saved_path) > 0L
       if (nrow(exact) != 1L && advanced_path) {
         versions <- tryCatch(
-          stamp::st_versions(row$path, alias = alias),
+          stamp::st_versions(saved_path[[1L]], alias = alias),
           error = function(cnd) NULL
         )
         if (!is.null(versions)) {
@@ -984,6 +1066,37 @@ pd_revalidate_snapshot <- function(snapshot, advanced_receipts = NULL) {
     }
   }
   invisible(snapshot)
+}
+
+# The address under which a store catalog knows a saved file.
+#
+# A store records the address of a file as it was written the first time, for
+# example "\\\\server/pip/.../surveys/col_2018_geih_inc_all.qs2" from Windows.
+# A save reports the address on the machine that saves, for example
+# "/Volumes/pip/.../surveys/COL_2018_GEIH_INC_ALL.qs2" on a Mac. Both name the
+# same file. Compared as text they differ, and a run from a second machine
+# stopped right after its first save.
+#
+# Two addresses are taken as the same file when their last folder and file
+# name agree, whatever the letter case and the separators. Returns `path`
+# unchanged when the catalog has that exact address, or when it has no single
+# file that agrees.
+pd_catalog_path <- function(path, catalog_paths) {
+  # Last folder and file name, lower case, with "/" as the only separator.
+  place_in_store <- function(address) {
+    address <- tolower(gsub("\\\\", "/", as.character(address)))
+    sub("^.*/([^/]+/[^/]+)$", "\\1", address)
+  }
+  path <- as.character(path)
+  catalog_paths <- unique(as.character(catalog_paths))
+  catalog_places <- place_in_store(catalog_paths)
+  vapply(path, function(one) {
+    if (is.na(one) || one %in% catalog_paths) {
+      return(one)
+    }
+    same_file <- catalog_paths[catalog_places == place_in_store(one)]
+    if (length(same_file) == 1L) same_file else one
+  }, character(1), USE.NAMES = FALSE)
 }
 
 pd_advance_execution_state <- function(execution, master, receipts) {
@@ -1010,6 +1123,9 @@ pd_advance_execution_state <- function(execution, master, receipts) {
         catalogs[[selected_alias]]
       ))
       if ("path" %in% names(catalog)) {
+        # Keep the catalog's own spelling of the address of a saved file, so
+        # the frozen row is replaced and later checks compare like with like.
+        incoming[, path := pd_catalog_path(path, catalog$path)]
         catalog <- catalog[!path %in% incoming$path]
       } else {
         catalog <- data.table::data.table()
@@ -1035,7 +1151,14 @@ pd_prepare_execution <- function(inv, master, context = pd_dependency_context(),
                                    metadata_measures = setdiff(
                                      measures, "pfw"
                                    )) {
-  check_removed_surveys <- is.data.frame(inv) && ncol(inv) > 0L
+  # With a validated list, the work list covers the surveys validated now.
+  # A caller that plans from the shared survey list alone passes a table
+  # without columns, and nothing is scoped.
+  scope_surveys <- if (is.data.frame(inv) && ncol(inv) > 0L) {
+    .filter_completed_dlw_validation_inventory(inv)$survey_id
+  } else {
+    NULL
+  }
   prepare_plan <- function() {
     prepared <- pd_prepare_dependency_facts(
       inv = inv,
@@ -1044,7 +1167,7 @@ pd_prepare_execution <- function(inv, master, context = pd_dependency_context(),
       measures = measures,
       metadata_measures = metadata_measures,
       verbose = verbose,
-      check_removed_surveys = check_removed_surveys
+      scope_surveys = scope_surveys
     )
     snapshot <- prepared$snapshot
     plan <- pd_dependency_plan(
@@ -1057,7 +1180,12 @@ pd_prepare_execution <- function(inv, master, context = pd_dependency_context(),
       force_surveys,
       snapshot = snapshot
     )
-    plan <- pd_assert_bootstrap(plan, bootstrap, bootstrap_entities)
+    plan <- pd_assert_bootstrap(
+      plan,
+      bootstrap,
+      bootstrap_entities,
+      scope_surveys = scope_surveys
+    )
     list(prepared = prepared, plan = plan)
   }
   prepare_plan()
@@ -1077,7 +1205,8 @@ pd_prepare_execution <- function(inv, master, context = pd_dependency_context(),
       force_surveys = force_surveys,
       verbose = verbose,
       measures = measures,
-      metadata_measures = metadata_measures
+      metadata_measures = metadata_measures,
+      scope_surveys = scope_surveys
     ),
     error = function(cnd) {
       try(pd_lease_release(lease), silent = TRUE)
@@ -1127,7 +1256,8 @@ pd_prepare_execution_locked <- function(
   verbose = FALSE,
   measures = c("pfw", "cpi", "ppp", "pop", "gdp", "pce"),
   metadata_measures = c("cpi", "ppp", "pop"),
-  strict_bootstrap_selectors = FALSE
+  strict_bootstrap_selectors = FALSE,
+  scope_surveys = NULL
 ) {
   prepared <- pd_prepare_dependency_facts(
     inv = inv,
@@ -1136,7 +1266,7 @@ pd_prepare_execution_locked <- function(
     measures = measures,
     metadata_measures = metadata_measures,
     verbose = verbose,
-    check_removed_surveys = TRUE
+    scope_surveys = scope_surveys
   )
   snapshot <- prepared$snapshot
   plan <- pd_dependency_plan(
@@ -1153,7 +1283,8 @@ pd_prepare_execution_locked <- function(
     plan,
     bootstrap,
     bootstrap_entities,
-    strict_selectors = strict_bootstrap_selectors
+    strict_selectors = strict_bootstrap_selectors,
+    scope_surveys = scope_surveys
   )
   manifest <- prepared$manifest
   if (inherits(manifest, "pipdata_manifest_absent")) {

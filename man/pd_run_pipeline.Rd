@@ -13,13 +13,20 @@ pd_run_pipeline(
   bootstrap_entities = NULL,
   checkpoint_size = 25L,
   checkpoint_seconds = Inf,
-  recipes = NULL
+  recipes = NULL,
+  countries = NULL
 )
 }
 \arguments{
 \item{inv}{The complete completed-validation inventory. If \code{NULL}, the
 current durable validation inventory is loaded with
-\code{\link[pipload:load_dlw_data]{pipload::load_gmd_valid_inv()}}.}
+\code{\link[pipload:load_gmd_valid_inv]{pipload::load_gmd_valid_inv()}}. The run works with the surveys this
+inventory holds as valid, and only with the newest version of each
+survey and module (highest master version, then highest alternative
+version). A survey processed in an earlier run or release
+that is not in it does not stop the run: its stored files and inventory
+rows are left as they are, and it is reported in the \code{warnings} of the
+result (code \code{pipdata_surveys_not_validated}).}
 
 \item{force}{Logical scalar. Rebuild all selected nodes and temporarily use
 Stamp timestamp versioning. Mutually exclusive with \code{force_surveys}.}
@@ -48,6 +55,11 @@ list, including an empty list. Each node requires \code{path}, \code{parents},
 \code{calculation}, \code{helpers}, \code{constants}, \code{semantic_schema}, \code{semantic}, and
 lowercase \code{format} (\code{rds}, \code{qs2}, or \code{fst}); only \code{audit} and \code{review} are
 optional. See the M2 section below. \code{NULL} preserves the legacy route.}
+
+\item{countries}{\code{NULL} (all countries, the default) or a character vector
+of three-letter country codes. With codes, only the validated surveys of
+those countries are processed. The surveys of every other country keep
+their stored files and their inventory rows unchanged.}
 }
 \value{
 A visible \code{pipdata_pipeline_result}. This differs intentionally from
@@ -134,13 +146,12 @@ The read/base/closure policy code is also SHA-256 bound into request proof.
 Recursive guarded operations also reject classed elements nested in lists,
 so registered methods cannot silently supply undeclared value dependencies.
 
-The one package-owned exception is private \code{pd_deflate_microdata(data,
-metadata, pfw, selections)}. It admits one nonempty microdata survey and one
+The one package-owned exception is private \code{pd_deflate_microdata(data, metadata, pfw, selections)}. It admits one nonempty microdata survey and one
 exact PFW identity, strips the table class before operating on admitted
 columns, and calls a frozen copy of \code{wbpip::deflate_welfare_mean}.
 Input \code{welfare} must already be LCU/day; CPI is the dimensionless survey/base
 price ratio and PPP is base-year LCU per international dollar. The calculation
-is \code{welfare / CPI / PPP}, with no extra \code{/365} or currency/spatial multiplier.
+is \code{welfare / CPI / PPP}, with no extra \verb{/365} or currency/spatial multiplier.
 \code{selections}
 explicitly names one \code{ppp_YEAR_RELEASE_ADAPTATION} vintage per year; CPI and
 PPP levels resolve independently, with exact named-vector coverage and no
@@ -194,23 +205,24 @@ print(result)
 }
 \seealso{
 Other pd_process_data pipeline:
-\code{\link{add_attr}()},
-\code{\link{aux_hash_candidates}()},
-\code{\link{build_pip_inventory}()},
-\code{\link{create_attr}()},
-\code{\link{data_to_dt}()},
-\code{\link{filter_aux_data}()},
-\code{\link{filter_aux_inv}()},
-\code{\link{fix_year_var}()},
-\code{\link{get_aux_hashes}()},
-\code{\link{inv_dlw_load}()},
-\code{\link{inv_to_process}()},
-\code{\link{log_report}()},
-\code{\link{pd_aux_attr}()},
-\code{\link{pd_deflation}()},
-\code{\link{resolve_force_surveys}()},
-\code{\link{save_pip_data}()},
-\code{\link{survey_id_to_attr}()},
-\code{\link{valid_dlw_load}()}
+\code{\link[=add_attr]{add_attr()}},
+\code{\link[=aux_hash_candidates]{aux_hash_candidates()}},
+\code{\link[=build_pip_inventory]{build_pip_inventory()}},
+\code{\link[=create_attr]{create_attr()}},
+\code{\link[=data_to_dt]{data_to_dt()}},
+\code{\link[=filter_aux_data]{filter_aux_data()}},
+\code{\link[=filter_aux_inv]{filter_aux_inv()}},
+\code{\link[=fix_year_var]{fix_year_var()}},
+\code{\link[=get_aux_hashes]{get_aux_hashes()}},
+\code{\link[=inv_dlw_load]{inv_dlw_load()}},
+\code{\link[=inv_to_process]{inv_to_process()}},
+\code{\link[=log_report]{log_report()}},
+\code{\link[=pd_aux_attr]{pd_aux_attr()}},
+\code{\link[=pd_completeness_report]{pd_completeness_report()}},
+\code{\link[=pd_deflation]{pd_deflation()}},
+\code{\link[=resolve_force_surveys]{resolve_force_surveys()}},
+\code{\link[=save_pip_data]{save_pip_data()}},
+\code{\link[=survey_id_to_attr]{survey_id_to_attr()}},
+\code{\link[=valid_dlw_load]{valid_dlw_load()}}
 }
 \concept{pd_process_data pipeline}

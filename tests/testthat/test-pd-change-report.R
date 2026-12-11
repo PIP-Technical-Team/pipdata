@@ -256,7 +256,7 @@ test_that("change report and advisory execution use identical prepared facts", {
   expect_identical(prepared_calls, 3L)
 })
 
-test_that("change report rejects a removed upstream survey before reads", {
+test_that("change report plans no work for a survey that is not validated now", {
   inv <- make_change_report_validation_inventory()[1L]
   master <- data.table::data.table(
     survey_id = make_change_report_validation_inventory()$survey_id,
@@ -266,6 +266,20 @@ test_that("change report rejects a removed upstream survey before reads", {
   household_reads <- 0L
 
   testthat::local_mocked_bindings(
+    pd_build_dependency_snapshot = function(inv, master, context, ...) {
+      list(
+        inventory = inv,
+        master = master,
+        context = context,
+        current = data.table::data.table(),
+        fingerprints = list()
+      )
+    },
+    pd_snapshot_facts = function(...) data.table::data.table(),
+    pd_snapshot_identity = function(...) "snapshot-1",
+    .package = "pipdata"
+  )
+  testthat::local_mocked_bindings(
     pip_read = function(...) {
       household_reads <<- household_reads + 1L
       NULL
@@ -273,15 +287,18 @@ test_that("change report rejects a removed upstream survey before reads", {
     .package = "pipload"
   )
 
-  expect_error(
-    pd_change_report(
-      inv = inv,
-      master = master,
-      manifest = pd_empty_manifest(context),
-      context = context
-    ),
-    class = "pipdata_upstream_survey_removed"
+  output <- capture.output(plan <- pd_change_report(
+    inv = inv,
+    master = master,
+    manifest = pd_empty_manifest(context),
+    context = context
+  ))
+  expect_s3_class(plan, "pip_dependency_plan")
+  expect_identical(
+    unique(plan$actions$survey_id),
+    "BOL_2020_EH_V01_M_V01_A_GMD_ALL"
   )
+  expect_false("ZWE_2021_PICES_INC" %in% plan$actions$entity_id)
   expect_identical(household_reads, 0L)
 })
 

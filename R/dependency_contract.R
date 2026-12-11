@@ -263,10 +263,32 @@ pd_context_hash <- function(context) {
   pd_hash_object(context)
 }
 
+# The working release as pipfun holds it, or NULL when none is set up.
+# pipfun keeps it in its own environment; it does not set R options.
+.pd_working_release <- function() {
+  wrk_release <- NULL
+  try(
+    pipfun::get_wrk_release(verbose = FALSE),
+    silent = TRUE
+  )
+  wrk_release
+}
+
 pd_dependency_context <- function(release = getOption("pipfun.working_release"),
                                   identity = getOption("pipfun.identity"),
                                   main_dir = getOption("pipfun.main_dir"),
                                   namespace = getOption("pipdata.dependency_scope")) {
+  # An argument or option wins. Without one, use the release set with
+  # pipfun::setup_working_release(), which is what a real run has.
+  if (is.null(release) || is.null(identity)) {
+    working <- .pd_working_release()
+    if (is.null(release) && !is.null(working$release)) {
+      release <- as.character(working$release)
+    }
+    if (is.null(identity) && !is.null(working$identity)) {
+      identity <- as.character(working$identity)
+    }
+  }
   if (!is.character(release) || length(release) != 1L || !nzchar(release) ||
       !is.character(identity) || length(identity) != 1L || !nzchar(identity)) {
     rlang::abort("A single working release and identity are required.",

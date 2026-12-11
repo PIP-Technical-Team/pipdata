@@ -183,6 +183,193 @@ test_that("completed validation filter excludes invalid and retry rows and rejec
   )
 })
 
+test_that("only the newest version of each survey and module is kept", {
+  inv <- data.table::data.table(
+    survey_id = c(
+      "COL_2001_ECH_V01_M_V05_A_GMD_ALL",
+      "COL_2001_ECH_V01_M_V06_A_GMD_ALL",
+      "COL_2001_ECH_V02_M_V01_A_GMD_ALL",
+      "COL_2001_ECH_V01_M_V06_A_GMD_GPWG",
+      "COL_2001_ECH_v01_M_v07_A_GMD_GPWG",
+      "COL_2002_ECH_V01_M_V10_A_GMD_ALL",
+      "COL_2002_ECH_V01_M_V9_A_GMD_ALL"
+    ),
+    country_code = "COL",
+    surveyid_year = c(2001L, 2001L, 2001L, 2001L, 2001L, 2002L, 2002L),
+    survey_acronym = "ECH",
+    vermast = c("V01", "V01", "V02", "V01", "v01", "V01", "V01"),
+    veralt = c("V05", "V06", "V01", "V06", "v07", "V10", "V9"),
+    module = c("ALL", "ALL", "ALL", "GPWG", "GPWG", "ALL", "ALL"),
+    tool = "TB"
+  )
+
+  newest <- pd_newest_survey_versions(inv)
+
+  expect_identical(
+    newest$survey_id,
+    c(
+      # A higher master version wins over a higher alternative version.
+      "COL_2001_ECH_V02_M_V01_A_GMD_ALL",
+      # "v07" is newer than "V06": the number counts, not the letter case.
+      "COL_2001_ECH_v01_M_v07_A_GMD_GPWG",
+      # 10 is newer than 9, although "V9" sorts after "V10" as text.
+      "COL_2002_ECH_V01_M_V10_A_GMD_ALL"
+    )
+  )
+  expect_identical(pd_newest_survey_versions(inv[0L]), inv[0L])
+
+  no_number <- data.table::copy(inv)
+  no_number[1L, veralt := "latest"]
+  expect_error(
+    pd_newest_survey_versions(no_number),
+    class = "pipdata_dlw_inventory_schema_error"
+  )
+})
+
+test_that("the completed validation filter keeps the newest version only", {
+  completed <- make_dependency_validation_inventory()
+  newer <- completed[1L]
+  newer[, `:=`(
+    survey_id = "BOL_2020_EH_V01_M_V02_A_GMD_ALL",
+    veralt = "v02",
+    content_hash = "hash-3",
+    file_path = "bol-2.qs2"
+  )]
+
+  filtered <- .filter_completed_dlw_validation_inventory(
+    data.table::rbindlist(list(completed, newer))
+  )
+  expect_identical(filtered$survey_id, "BOL_2020_EH_V01_M_V02_A_GMD_ALL")
+
+  # When the newest version is not valid, the older valid version does not
+  # take its place.
+  newer[, status := "invalid"]
+  filtered <- .filter_completed_dlw_validation_inventory(
+    data.table::rbindlist(list(completed, newer))
+  )
+  expect_identical(nrow(filtered), 0L)
+})
+
+test_that("a saved file is matched to its catalog row under another spelling of its address", {
+  windows <- "\\\\server/pip/pip_repository/pip_data/surveys/col_2018_geih_inc_all.qs2"
+  mac <- "/Volumes/pip/pip_repository/pip_data/surveys/COL_2018_GEIH_INC_ALL.qs2"
+  other <- "\\\\server/pip/pip_repository/pip_data/surveys/per_2018_enaho_inc_all.qs2"
+
+  expect_identical(pd_catalog_path(mac, c(windows, other)), windows)
+  # The exact address wins, and an address the catalog does not know is kept.
+  expect_identical(pd_catalog_path(mac, c(windows, mac)), mac)
+  expect_identical(pd_catalog_path(mac, other), mac)
+  expect_identical(pd_catalog_path(mac, character()), mac)
+  expect_identical(pd_catalog_path(character(), windows), character())
+  # The same file name in another folder is another file.
+  elsewhere <- "\\\\server/pip/pip_repository/pip_data/old/col_2018_geih_inc_all.qs2"
+  expect_identical(pd_catalog_path(mac, elsewhere), mac)
+  # Two catalog rows that agree give no single answer: the address is kept.
+  twice <- c(windows, toupper(windows))
+  expect_identical(pd_catalog_path(mac, twice), mac)
+})
+
+test_that("advancing the frozen catalog replaces the row of a file saved under another spelling", {
+  windows <- "\\\\server/pip/pip_repository/pip_data/surveys/col_2018_geih_inc_all.qs2"
+  mac <- "/Volumes/pip/pip_repository/pip_data/surveys/COL_2018_GEIH_INC_ALL.qs2"
+  other <- "\\\\server/pip/pip_repository/pip_data/surveys/per_2018_enaho_inc_all.qs2"
+  execution <- list(snapshot = list(catalogs = list(pip = data.table::data.table(
+    path = c(windows, other),
+    version_id = c("old-version", "per-version"),
+    content_hash = c("old-hash", "per-hash")
+  ))))
+  receipts <- data.table::data.table(
+    alias = "pip",
+    path = mac,
+    version_id = "new-version",
+    content_hash = "new-hash",
+    success = TRUE
+  )
+
+  advanced <- pd_advance_execution_state(
+    execution,
+    data.table::data.table(),
+    receipts
+  )
+
+  expect_identical(
+    advanced$snapshot$catalogs$pip[order(path)],
+    data.table::data.table(
+      path = c(windows, other),
+      version_id = c("new-version", "per-version"),
+      content_hash = c("new-hash", "per-hash")
+    )[order(path)]
+  )
+})
+
+test_that("the check before a write accepts a file saved under another spelling of its address", {
+  windows <- "\\\\server/pip/pip_repository/pip_data/surveys/col_2018_geih_inc_all.qs2"
+  mac <- "/Volumes/pip/pip_repository/pip_data/surveys/COL_2018_GEIH_INC_ALL.qs2"
+  snapshot <- list(
+    context = "context",
+    fingerprints = "fingerprints",
+    aux = list(catalog = data.table::data.table()),
+    catalogs = list(pip = data.table::data.table(
+      path = windows,
+      version_id = "old-version",
+      content_hash = "old-hash"
+    ))
+  )
+  asked <- character()
+  local_mocked_bindings(
+    pd_dependency_context = function(...) "context",
+    pd_code_fingerprints = function(...) "fingerprints"
+  )
+  local_mocked_bindings(
+    # After the save the catalog shows the new version under its own spelling.
+    st_catalog_query = function(alias, ...) {
+      if (!identical(alias, "pip")) {
+        return(data.table::data.table())
+      }
+      data.table::data.table(
+        path = windows,
+        version_id = "new-version",
+        content_hash = "new-hash"
+      )
+    },
+    # This machine can open the file only by the address the save reported.
+    st_versions = function(path, alias = NULL, ...) {
+      asked <<- c(asked, path)
+      if (!identical(path, mac)) {
+        stop("not under alias root")
+      }
+      data.table::data.table(
+        version_id = c("new-version", "old-version"),
+        content_hash = c("new-hash", "old-hash")
+      )
+    },
+    .package = "stamp"
+  )
+  receipt <- data.table::data.table(
+    alias = "pip",
+    path = mac,
+    version_id = "new-version",
+    content_hash = "new-hash",
+    success = TRUE
+  )
+
+  expect_no_error(pd_revalidate_snapshot(snapshot, receipt))
+  expect_identical(asked, mac)
+
+  # Without a receipt for that file the changed row still stops the run.
+  expect_error(
+    pd_revalidate_snapshot(snapshot),
+    class = "pipdata_dependency_snapshot_stale"
+  )
+  # A receipt for another file does not excuse the changed row.
+  other_receipt <- data.table::copy(receipt)
+  other_receipt[, path := "/Volumes/pip/pip_repository/pip_data/surveys/PER_2018_ENAHO_INC_ALL.qs2"]
+  expect_error(
+    pd_revalidate_snapshot(snapshot, other_receipt),
+    class = "pipdata_dependency_snapshot_stale"
+  )
+})
+
 test_that("pd_prepare_execution filters validation inventory before snapshots", {
   inv <- make_dependency_validation_inventory()
   retry <- inv[1L]
@@ -402,30 +589,48 @@ test_that("snapshot identity is deterministic over metadata facts", {
   expect_false(identical(first_identity, pd_snapshot_identity(second, manifest)))
 })
 
-test_that("whole-survey removal is pure and blocks execution before lease", {
+test_that("a survey not validated now is listed and does not block planning", {
   completed <- make_dependency_validation_inventory()[1L]
   master <- data.table::data.table(
     survey_id = make_dependency_validation_inventory()$survey_id,
     pip_id = c("BOL_2020_EH_INC", "ZWE_2021_PICES_INC")
   )
   context <- list(scope_id = "scope")
-  lease_calls <- 0L
   household_reads <- 0L
 
-  condition <- rlang::catch_cnd(
-    pd_assert_no_removed_surveys(completed, master)
-  )
-  expect_s3_class(condition, "pipdata_upstream_survey_removed")
+  # The survey is listed, not signalled.
   expect_identical(
-    condition$removed_surveys,
+    pd_surveys_not_validated(completed, master),
     "ZWE_2021_PICES_V02_M_V01_A_GMD_ALL"
+  )
+  expect_identical(
+    pd_surveys_not_validated(completed, master, countries = "BOL"),
+    character()
+  )
+  expect_identical(
+    pd_surveys_not_validated(completed, master, countries = "ZWE"),
+    "ZWE_2021_PICES_V02_M_V01_A_GMD_ALL"
+  )
+  expect_identical(pd_surveys_not_validated(completed, master[0L]), character())
+  expect_error(
+    pd_surveys_not_validated(
+      completed, data.table::data.table(pip_id = "BOL_2020_EH_INC")
+    ),
+    class = "pipdata_dependency_facts_invalid"
   )
 
   testthat::local_mocked_bindings(
-    pd_lease_acquire = function(...) {
-      lease_calls <<- lease_calls + 1L
-      list()
+    pd_build_dependency_snapshot = function(inv, master, context, ...) {
+      list(
+        inventory = inv,
+        master = master,
+        context = context,
+        current = data.table::data.table(),
+        fingerprints = list()
+      )
     },
+    pd_snapshot_facts = function(...) data.table::data.table(),
+    pd_snapshot_identity = function(...) "snapshot-1",
     .package = "pipdata"
   )
   testthat::local_mocked_bindings(
@@ -436,12 +641,90 @@ test_that("whole-survey removal is pure and blocks execution before lease", {
     .package = "pipload"
   )
 
-  expect_error(
-    pd_prepare_execution(completed, master, context = context),
-    class = "pipdata_upstream_survey_removed"
+  # Fact preparation goes on, and the shared survey list keeps both surveys.
+  prepared <- pd_prepare_dependency_facts(
+    completed,
+    master,
+    context = context,
+    manifest = pd_empty_manifest(context)
   )
-  expect_identical(lease_calls, 0L)
+  expect_identical(prepared$snapshot$inventory$survey_id, completed$survey_id)
+  expect_identical(prepared$snapshot$master$survey_id, master$survey_id)
   expect_identical(household_reads, 0L)
+
+  # The work list holds the validated survey only: nothing is planned for the
+  # survey that is not validated now.
+  plan <- pd_dependency_plan(
+    prepared$snapshot$inventory,
+    prepared$snapshot$master,
+    prepared$manifest,
+    prepared$context,
+    list()
+  )
+  expect_true("ZWE_2021_PICES_V02_M_V01_A_GMD_ALL" %in% plan$actions$survey_id)
+  scoped <- pd_assert_bootstrap(
+    plan,
+    scope_surveys = completed$survey_id
+  )
+  expect_identical(
+    unique(scoped$actions$survey_id),
+    "BOL_2020_EH_V01_M_V01_A_GMD_ALL"
+  )
+  expect_identical(
+    scoped$actions[, .(stage, entity_id)],
+    data.table::data.table(
+      stage = c("clean", "deflate", "metadata"),
+      entity_id = c(
+        "BOL_2020_EH_V01_M_V01_A_GMD_ALL",
+        "BOL_2020_EH_INC",
+        "BOL_2020_EH_INC"
+      )
+    )
+  )
+})
+
+test_that("a scope set before the bootstrap check drops unknown provenance outside it", {
+  inv <- make_dependency_validation_inventory()[1L]
+  master <- data.table::data.table(
+    survey_id = make_dependency_validation_inventory()$survey_id,
+    pip_id = c("BOL_2020_EH_INC", "ZWE_2021_PICES_INC")
+  )
+  context <- list(scope_id = "scope")
+  snapshot <- list(facts = data.table::data.table(
+    stage = "metadata",
+    entity_id = "ZWE_2021_PICES_INC",
+    survey_id = "ZWE_2021_PICES_V02_M_V01_A_GMD_ALL",
+    pip_id = "ZWE_2021_PICES_INC",
+    reason = "unknown_provenance",
+    input = "manifest",
+    old = NA_character_,
+    new = NA_character_
+  ))
+  plan <- pd_dependency_plan(
+    inv, master, pd_empty_manifest(context), context, list(),
+    snapshot = snapshot
+  )
+
+  # Without a scope the unknown survey asks for a bootstrap.
+  expect_error(
+    pd_assert_bootstrap(plan),
+    class = "pipdata_bootstrap_required"
+  )
+  # Inside the scope nothing is unknown, so no bootstrap is needed.
+  scoped <- pd_assert_bootstrap(plan, scope_surveys = inv$survey_id)
+  expect_identical(nrow(scoped$reasons), 0L)
+  expect_false("ZWE_2021_PICES_INC" %in% scoped$actions$entity_id)
+  # A survey outside the scope cannot ask for a bootstrap.
+  expect_error(
+    pd_assert_bootstrap(
+      plan,
+      bootstrap = TRUE,
+      bootstrap_entities = "ZWE_2021_PICES_INC",
+      strict_selectors = TRUE,
+      scope_surveys = inv$survey_id
+    ),
+    class = "pipdata_bootstrap_selector_error"
+  )
 })
 
 test_that("execution rebuilds its authoritative plan after lease acquisition", {

@@ -15,7 +15,9 @@ pd_change_report(
 \item{inv}{Completed DLW validation inventory metadata. Before dependency
 planning, only \code{data_available = "Yes"} rows with status \code{"valid"}
 are retained (\code{status == "invalid"} and recognized legacy blank/\code{"No"}
-retry rows are excluded, while malformed completed rows abort).}
+retry rows are excluded, while malformed completed rows abort).
+The report covers these surveys only: a survey in \code{master} that is not
+validated now has no work planned and is left as it is.}
 
 \item{master}{PIP master inventory metadata.}
 

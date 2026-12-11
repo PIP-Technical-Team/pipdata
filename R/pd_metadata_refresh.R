@@ -60,7 +60,9 @@ pd_reconstruct_metadata_base <- function(action, snapshot, pip_id) {
       class = "pipdata_metadata_action_invalid"
     )
   }
-  clean <- pipload::load_pip_data(
+  # pip_read() is the pipload reader that takes a store alias and an exact
+  # version. load_pip_data() has neither argument.
+  clean <- pipload::pip_read(
     pip_id,
     version = action$data_version_id[[1L]],
     alias = "pip",
@@ -98,7 +100,7 @@ pd_execute_metadata <- function(action, snapshot, execution,
       rlang::abort("Metadata action lacks an exact base receipt.",
                    class = "pipdata_metadata_action_invalid")
     }
-    metadata <- pipload::load_pip_data(
+    metadata <- pipload::pip_read(
       pip_id, version = action$metadata_version_id[[1L]],
       alias = "pip_meta", verbose = FALSE
     )

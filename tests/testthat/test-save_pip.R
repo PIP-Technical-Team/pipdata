@@ -39,3 +39,35 @@ test_that("receipt revalidation rejects ambiguous exact history", {
   )
   expect_error(pd_revalidate_receipt(receipt), class = "pipdata_receipt_stale")
 })
+
+test_that("typed receipt keeps the reason stamp gives for a failed save", {
+  local_mocked_bindings(
+    pip_write = function(...) {
+      list(
+        path = "artifact.qs2", metadata = NULL, version_id = NULL,
+        error = "[EACCES] Failed to move: permission denied"
+      )
+    },
+    .package = "pipload"
+  )
+  local_mocked_bindings(
+    st_hash_obj = function(x) "h",
+    st_versions = function(...) NULL,
+    .package = "stamp"
+  )
+
+  receipt <- pd_save_receipt(1, "artifact", "pip")
+
+  expect_false(receipt$success)
+  expect_identical(
+    receipt$error, "[EACCES] Failed to move: permission denied"
+  )
+})
+
+test_that("failed-save message lists each reason once", {
+  expect_identical(
+    pd_receipt_failure_message("Not saved.", c("a", NA, "a", "", "b")),
+    "Not saved. a b"
+  )
+  expect_identical(pd_receipt_failure_message("Not saved."), "Not saved.")
+})

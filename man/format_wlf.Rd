@@ -10,6 +10,8 @@ format_wlf(dt)
 data.table
 }
 \description{
-Format welfare variable for micro data
+Converts welfare to a daily number. Rows with a missing welfare value are
+kept: \code{\link[=wbpip_clean]{wbpip_clean()}} drops them later and \code{\link[=check_wlf]{check_wlf()}} checks what is
+left.
 }
 \keyword{internal}

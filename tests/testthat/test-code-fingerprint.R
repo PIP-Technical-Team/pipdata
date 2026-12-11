@@ -251,3 +251,52 @@ test_that("bounded adapter proof binds actual helpers registry and arithmetic", 
   expect_error(pd_engine_proof(calculation,
     list(pd_deflate_microdata = function(...) NULL), list()), "reserved|overlap")
 })
+
+test_that("planning leaves the snapshot's fingerprints exactly as they were", {
+  context <- list(scope_id = "scope")
+  manifest <- pd_empty_manifest(context)
+  inputs <- pd_build_input_rows(
+    "clean", "survey",
+    data.table::data.table(
+      name = c("dlw", "pfw"), version_id = c("d1", "p1"),
+      content_hash = c("dh1", "ph1")
+    )
+  )
+  manifest$inputs <- inputs
+  # A record of an earlier run: only then are the fingerprints compared
+  manifest$records <- data.table::data.table(
+    stage = "clean", entity_id = "survey", output_version_id = "out-v1",
+    output_hash = "out-h1", input_hash = inputs[
+      name == "canonical", content_hash
+    ], code_hash = "same-summary", output_receipts = list(list())
+  )
+  manifest$fingerprints <- data.table::data.table(
+    stage = "clean", component = c("recode_spec.yml", "clean_fn"),
+    hash = c("recode-same", "fn-same")
+  )
+  snapshot <- list(
+    current = data.table::data.table(
+      stage = "clean", entity_id = "survey", survey_id = "survey",
+      pip_id = NA_character_, output_version_id = "out-v1",
+      output_hash = "out-h1", input_hash = inputs[
+        name == "canonical", content_hash
+      ], legacy_input_hash = "legacy", code_hash = "same-summary",
+      input_rows = list(inputs)
+    ),
+    fingerprints = list(
+      summary = data.table::data.table(stage = "clean", hash = "same-summary"),
+      components = data.table::data.table(
+        stage = "clean", component = c("recode_spec.yml", "clean_fn"),
+        hash = c("recode-same", "fn-same")
+      )
+    )
+  )
+  fingerprints_before <- data.table::copy(snapshot$fingerprints)
+
+  pd_snapshot_facts(snapshot, manifest)
+
+  # pd_revalidate_snapshot() compares with identical(): an index left on the
+  # table by a filter would make an unchanged snapshot look changed
+  expect_identical(snapshot$fingerprints, fingerprints_before)
+  expect_null(data.table::indices(snapshot$fingerprints$components))
+})

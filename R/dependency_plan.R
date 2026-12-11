@@ -228,9 +228,26 @@ pd_dependency_plan <- function(inv, master = NULL, manifest = NULL,
   plan
 }
 
+# Keep only the work of the surveys in scope. The nodes of every other survey
+# leave the work list, so nothing is run, refreshed or written for them: their
+# stored files and their rows in the shared survey list stay as they are.
+pd_scope_plan <- function(plan, scope_surveys) {
+  plan$actions <- plan$actions[survey_id %in% scope_surveys]
+  plan$reasons <- plan$reasons[
+    paste(stage, entity_id) %in%
+      paste(plan$actions$stage, plan$actions$entity_id)
+  ]
+  return(plan)
+}
+
 pd_assert_bootstrap <- function(plan, bootstrap = FALSE,
                                 bootstrap_entities = NULL,
-                                strict_selectors = FALSE) {
+                                strict_selectors = FALSE,
+                                scope_surveys = NULL) {
+  # The scope comes first: a survey outside it cannot ask for a bootstrap.
+  if (!is.null(scope_surveys)) {
+    plan <- pd_scope_plan(plan, scope_surveys)
+  }
   unknown <- plan$reasons[reason == "unknown_provenance"]
   if (nrow(unknown) && !isTRUE(bootstrap)) {
     rlang::abort("Unknown legacy provenance requires bootstrap = TRUE.",
@@ -273,11 +290,7 @@ pd_assert_bootstrap <- function(plan, bootstrap = FALSE,
         unknown_identifiers = sort(unique(unresolved))
       )
     }
-    plan$actions <- plan$actions[
-      survey_id %in% sort(unique(selected_surveys))
-    ]
-    plan$reasons <- plan$reasons[
-      paste(stage, entity_id) %in% paste(plan$actions$stage, plan$actions$entity_id)]
+    plan <- pd_scope_plan(plan, sort(unique(selected_surveys)))
   }
   pd_validate_plan(plan)
   return(plan)

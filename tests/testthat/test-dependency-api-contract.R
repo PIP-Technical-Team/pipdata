@@ -16,7 +16,8 @@ test_that("required public storage APIs retain exact-version contracts", {
     names(formals(pd_run_pipeline)),
     c(
       "inv", "force", "verbose", "force_surveys", "bootstrap",
-      "bootstrap_entities", "checkpoint_size", "checkpoint_seconds", "recipes"
+      "bootstrap_entities", "checkpoint_size", "checkpoint_seconds", "recipes",
+      "countries"
     )
   )
 })
@@ -73,7 +74,8 @@ test_that("V14 touched APIs retain exact formals defaults and positional order",
     names(formals(pd_run_pipeline)),
     c(
       "inv", "force", "verbose", "force_surveys", "bootstrap",
-      "bootstrap_entities", "checkpoint_size", "checkpoint_seconds", "recipes"
+      "bootstrap_entities", "checkpoint_size", "checkpoint_seconds", "recipes",
+      "countries"
     )
   )
 
@@ -130,8 +132,15 @@ test_that("V14 export and S3 registration delta is exact", {
     "uniq_vars_to_attr", "unq_obs_dt", "valid_aux_load", "valid_dlw_load",
     "vars_to_attr", "wbpip_clean"
   ))
-  expect_identical(exports, sort(c(baseline_exports, "pd_run_pipeline")))
-  expect_identical(setdiff(exports, baseline_exports), "pd_run_pipeline")
+  # Added on purpose since the baseline: the staged pipeline, the report
+  # that compares PFW with the surveys that are available, the step that
+  # saves each survey's mean, and the release record and its reader.
+  added_exports <- c(
+    "pd_completeness_report", "pd_release_read", "pd_release_record",
+    "pd_run_pipeline", "pd_survey_means"
+  )
+  expect_identical(exports, sort(c(baseline_exports, added_exports)))
+  expect_identical(setdiff(exports, baseline_exports), added_exports)
   expect_true("S3method(print,pipdata_pipeline_result)" %in% namespace)
   expect_identical(
     getS3method("print", "pipdata_pipeline_result", optional = TRUE),

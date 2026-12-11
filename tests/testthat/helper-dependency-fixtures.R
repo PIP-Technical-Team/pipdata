@@ -370,7 +370,8 @@ c4_pipeline_run <- function(
   checkpoint_seconds = Inf,
   fault_point = NULL,
   recoverable_stage = NULL,
-  recoverable_entity = NULL
+  recoverable_entity = NULL,
+  countries = NULL
 ) {
   real_catalog_query <- stamp::st_catalog_query
   real_versions <- stamp::st_versions
@@ -497,11 +498,6 @@ c4_pipeline_run <- function(
       version = version,
       verbose = verbose
     )
-  }
-  load_pip_data <- function(
-    pip_id, version = NULL, alias = "pip", verbose = FALSE, ...
-  ) {
-    pip_read(pip_id, alias, version, verbose)
   }
   execute_clean <- function(action, inv_row, execution, recode_spec,
                             verbose = FALSE) {
@@ -653,7 +649,8 @@ c4_pipeline_run <- function(
             force_surveys = force_surveys,
             checkpoint_size = checkpoint_size,
             checkpoint_seconds = checkpoint_seconds,
-            verbose = FALSE
+            verbose = FALSE,
+            countries = countries
           ),
           pd_dependency_context = function(...) fixture$context,
           pd_code_fingerprints = function(...) fixture$fingerprints,
@@ -670,7 +667,6 @@ c4_pipeline_run <- function(
           data.table::copy(fixture$master)
         },
         load_aux_data = load_aux_data,
-        load_pip_data = load_pip_data,
         pip_read = pip_read,
         pip_write = pip_write,
         .package = "pipload"

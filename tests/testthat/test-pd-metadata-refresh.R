@@ -22,7 +22,7 @@ test_that("metadata-only worker reads only pinned compact metadata", {
   )))]
   loaded_alias <- NULL
   testthat::local_mocked_bindings(
-    load_pip_data = function(pip_id, version, alias, verbose) {
+    pip_read = function(pip_id, version, alias, verbose) {
       loaded_alias <<- alias
       list(
         cpi = stats::setNames(1, "2017_national"),
@@ -56,7 +56,7 @@ test_that("metadata restart reconstructs from exact cleaned artifact", {
   )))]
   loaded <- list()
   testthat::local_mocked_bindings(
-    load_pip_data = function(pip_id, version, alias, verbose) {
+    pip_read = function(pip_id, version, alias, verbose) {
       loaded <<- list(pip_id = pip_id, version = version, alias = alias)
       structure(data.table::data.table(welfare = 1), base = "fresh")
     },
@@ -125,7 +125,7 @@ test_that("legacy canonical migration reconstructs exact clean and frozen aux", 
   frozen <- NULL
   saved <- NULL
   testthat::local_mocked_bindings(
-    load_pip_data = function(pip_id, version, alias, verbose) {
+    pip_read = function(pip_id, version, alias, verbose) {
       loaded <<- list(pip_id = pip_id, version = version, alias = alias)
       if (identical(alias, "pip_meta")) {
         return(list(
@@ -196,7 +196,7 @@ test_that("metadata restart rejects a cleaned artifact hash mismatch", {
     reconstruct_base_metadata = TRUE
   )
   testthat::local_mocked_bindings(
-    load_pip_data = function(...) list(base = 1),
+    pip_read = function(...) list(base = 1),
     .package = "pipload"
   )
   testthat::local_mocked_bindings(
@@ -222,7 +222,7 @@ test_that("invalid pinned metadata schema reconstructs from exact clean data", {
   ))]
   loaded_aliases <- character()
   testthat::local_mocked_bindings(
-    load_pip_data = function(pip_id, version, alias, verbose) {
+    pip_read = function(pip_id, version, alias, verbose) {
       loaded_aliases <<- c(loaded_aliases, alias)
       if (identical(alias, "pip_meta")) {
         return(list(cpi = "wrong", ppp = 2, pop = 3))
@@ -514,4 +514,64 @@ test_that("V7 V9 metadata refresh blocks one chain and commits its sibling", {
     out$outcome$units$reason_codes,
     list("upstream_failed", "aux_cpi_changed")
   )
+})
+
+test_that("metadata that could not be saved fails that survey only", {
+  action <- data.table::data.table(
+    stage = "metadata", entity_id = "P1", survey_id = "S1", pip_id = "P1",
+    action = "refresh", input_hash = "input", code_hash = "code",
+    data_version_id = "d1", data_hash = "dh1",
+    reconstruct_base_metadata = TRUE
+  )
+  manifest <- list(records = data.table::data.table(
+    stage = "clean", entity_id = "S1", output_receipts = list(list(list(
+      alias = "pip", artifact = "P1", path = "p.qs2",
+      version_id = "d1", content_hash = "dh1"
+    )))
+  ))
+  reasons <- data.table::data.table(
+    stage = "metadata", entity_id = "P1", reason = "aux_cpi_changed",
+    input = "aux_cpi", old = "old", new = "new"
+  )
+  persisted <- 0L
+  testthat::local_mocked_bindings(
+    # What the worker returns when the save of the metadata file failed
+    pd_execute_metadata = function(...) {
+      list(
+        stage = "metadata", pip_id = "P1", success = FALSE,
+        error = "[EACCES] Failed to move: permission denied"
+      )
+    },
+    pd_persist_failed_invalidation = function(execution, master, action, ...) {
+      persisted <<- persisted + 1L
+      master[, version_id_metadata := NA_character_]
+      list(candidate = master, execution = execution)
+    },
+    pd_log_stage_condition = function(...) invisible(NULL),
+    .package = "pipdata"
+  )
+  execution <- list(
+    plan = list(actions = action, reasons = reasons), manifest = manifest,
+    manifest_identity = NULL, lease = list()
+  )
+  master <- data.table::data.table(
+    survey_id = "S1", pip_id = "P1", version_id_data = "d1",
+    content_hash_data = "dh1", version_id_metadata = "m1"
+  )
+
+  out <- pd_run_metadata_stage_prepared(
+    execution, action, "run", list(run_id = "run"), master,
+    pd_pipeline_options(checkpoint_seconds = Inf), verbose = FALSE
+  )
+
+  expect_false(out$terminal)
+  expect_identical(persisted, 1L)
+  expect_identical(out$outcome$units$reason_codes, list("entity_failed"))
+  expect_identical(
+    out$outcome$errors[[1L]]$code, "pipdata_metadata_receipt_invalid"
+  )
+  expect_match(
+    out$outcome$errors[[1L]]$message, "permission denied", fixed = TRUE
+  )
+  expect_no_error(validate_stage_units(out$outcome$units))
 })

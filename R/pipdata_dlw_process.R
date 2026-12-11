@@ -703,22 +703,7 @@ pipdata_dlw_process <- function(
   }
 
   alias_error <- tryCatch({
-    stamp::st_init(
-      root = fs::path(
-        getOption("pipfun.main_dir"),
-        "pip_repository",
-        "pip_deflated"
-      ),
-      alias = "pip_deflated"
-    )
-    stamp::st_init(
-      root = fs::path(
-        getOption("pipfun.main_dir"),
-        "pip_repository",
-        "pip_logs"
-      ),
-      alias = "piplog"
-    )
+    .pd_register_pipeline_stores()
     NULL
   }, error = function(e) .capture_dlw_wrapper_error(e))
   if (!is.null(alias_error)) {

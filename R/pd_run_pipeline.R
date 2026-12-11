@@ -182,6 +182,28 @@ pd_pipeline_run_condition <- function(cnd, stage) {
   )
 }
 
+# Run-level warning for surveys the shared survey list holds and the completed
+# validation does not. A warning record holds at most 100 values, so it keeps
+# the count and the first 100 IDs; pd_surveys_not_validated() gives them all.
+pd_surveys_not_validated_record <- function(not_validated) {
+  new_stage_condition_record(
+    severity = "warning",
+    code = "pipdata_surveys_not_validated",
+    message = paste(
+      length(not_validated),
+      "survey(s) processed before are not validated now.",
+      "Their stored files and inventory rows are unchanged."
+    ),
+    stage = "clean",
+    operation = "run_boundary",
+    recoverable = TRUE,
+    details = list(
+      n_surveys = length(not_validated),
+      survey_ids = utils::head(not_validated, 100L)
+    )
+  )
+}
+
 pd_pipeline_summary_logmeta <- function(result) {
   stage_status <- function(stage) {
     stage_result <- result$stage_results[[stage]]
@@ -278,7 +300,13 @@ pd_final_retained_manifest <- function(execution) {
 #'
 #' @param inv The complete completed-validation inventory. If `NULL`, the
 #'   current durable validation inventory is loaded with
-#'   [pipload::load_gmd_valid_inv()].
+#'   [pipload::load_gmd_valid_inv()]. The run works with the surveys this
+#'   inventory holds as valid, and only with the newest version of each
+#'   survey and module (highest master version, then highest alternative
+#'   version). A survey processed in an earlier run or release
+#'   that is not in it does not stop the run: its stored files and inventory
+#'   rows are left as they are, and it is reported in the `warnings` of the
+#'   result (code `pipdata_surveys_not_validated`).
 #' @param force Logical scalar. Rebuild all selected nodes and temporarily use
 #'   Stamp timestamp versioning. Mutually exclusive with `force_surveys`.
 #' @param verbose Logical scalar passed to pipeline storage operations.
@@ -299,6 +327,10 @@ pd_final_retained_manifest <- function(execution) {
 #'   `calculation`, `helpers`, `constants`, `semantic_schema`, `semantic`, and
 #'   lowercase `format` (`rds`, `qs2`, or `fst`); only `audit` and `review` are
 #'   optional. See the M2 section below. `NULL` preserves the legacy route.
+#' @param countries `NULL` (all countries, the default) or a character vector
+#'   of three-letter country codes. With codes, only the validated surveys of
+#'   those countries are processed. The surveys of every other country keep
+#'   their stored files and their inventory rows unchanged.
 #'
 #' @return A visible `pipdata_pipeline_result`. This differs intentionally from
 #'   the legacy stage wrappers, which continue to return master inventories.
@@ -446,12 +478,14 @@ pd_run_pipeline <- function(
   bootstrap_entities = NULL,
   checkpoint_size = 25L,
   checkpoint_seconds = Inf,
-  recipes = NULL
+  recipes = NULL,
+  countries = NULL
 ) {
   if (!is.null(recipes)) {
     if (!is.null(inv) || !identical(force, FALSE) || !is.null(force_surveys) ||
         !identical(bootstrap, FALSE) || !is.null(bootstrap_entities) ||
-        !identical(checkpoint_size, 25L) || !identical(checkpoint_seconds, Inf)) {
+        !identical(checkpoint_size, 25L) || !identical(checkpoint_seconds, Inf) ||
+        !is.null(countries)) {
       rlang::abort("The recipes route is incremental only; nondefault legacy controls are unsupported.",
                     class = "pipdata_engine_recipe_error")
     }
@@ -469,16 +503,48 @@ pd_run_pipeline <- function(
     checkpoint_size,
     checkpoint_seconds
   )
+  countries <- .normalize_dlw_countries(countries)
   started_at <- Sys.time()
   if (is.null(inv)) {
     inv <- pipload::load_gmd_valid_inv(verbose = arguments$verbose)
   }
+  # The valid files before the newest version of each survey and module is
+  # chosen, so the user is told how many older versions are left out.
+  valid_files <- if (all(c("status", "data_available") %in% names(inv))) {
+    trimws(as.character(inv$survey_id[
+      inv$status %in% "valid" & inv$data_available %in% "Yes"
+    ]))
+  } else {
+    character()
+  }
   inv <- .filter_completed_dlw_validation_inventory(inv)
+  # Country choice: the work list keeps the validated surveys of the chosen
+  # countries. The shared survey list is never cut, so the rows of every
+  # other country survive each write.
+  if (!is.null(countries)) {
+    inv <- inv[pd_survey_country(survey_id) %in% countries]
+    valid_files <- valid_files[pd_survey_country(valid_files) %in% countries]
+  }
+  older_versions <- setdiff(valid_files, inv$survey_id)
+  if (arguments$verbose && length(older_versions)) {
+    cli::cli_inform(c(
+      "i" = paste(
+        "{length(older_versions)} valid file{?s} {?is/are} left out: only",
+        "the newest version of each survey and module is processed."
+      )
+    ))
+  }
+  # A session that did not run the download or validation function first has
+  # no store registered for the price-adjusted surveys. Register it here when
+  # the pipeline folder is known; stores already registered are left alone.
+  main_dir <- getOption("pipfun.main_dir")
+  if (is.character(main_dir) && length(main_dir) == 1L && dir.exists(main_dir)) {
+    .pd_register_pipeline_stores(main_dir, only_missing = TRUE)
+  }
   context <- pd_dependency_context()
   preliminary_master <- pipload::load_pip_master_inventory(
     verbose = arguments$verbose
   )
-  pd_assert_no_removed_surveys(inv, preliminary_master)
   pd_resolve_pipeline_selectors(
     arguments$force_surveys,
     inv,
@@ -513,7 +579,22 @@ pd_run_pipeline <- function(
       rlang::cnd_signal(cnd)
     }
   )
-  pd_assert_no_removed_surveys(inv, master)
+  # Surveys processed in an earlier run or release that are not validated
+  # now. The run works with what is available: it goes on, leaves their
+  # stored files and inventory rows as they are, and reports them.
+  not_validated <- pd_surveys_not_validated(inv, master, countries)
+  run_warnings <- list()
+  if (length(not_validated)) {
+    run_warnings <- list(pd_surveys_not_validated_record(not_validated))
+    if (arguments$verbose) {
+      cli::cli_inform(c(
+        "i" = paste(
+          "{length(not_validated)} survey{?s} processed before {?is/are}",
+          "not validated now. Stored files and inventory rows are unchanged."
+        )
+      ))
+    }
+  }
   resolved_force <- pd_resolve_pipeline_selectors(
     arguments$force_surveys, inv, master, "force"
   )
@@ -535,7 +616,8 @@ pd_run_pipeline <- function(
     verbose = arguments$verbose,
     measures = .PD_PIPELINE_MEASURES,
     metadata_measures = c("cpi", "ppp", "pop"),
-    strict_bootstrap_selectors = TRUE
+    strict_bootstrap_selectors = TRUE,
+    scope_surveys = inv$survey_id
   )
   manifest_before <- execution$manifest_identity
   initial_plan_hash <- pd_plan_hash(execution)
@@ -619,7 +701,8 @@ pd_run_pipeline <- function(
         bootstrap = arguments$bootstrap,
         bootstrap_entities = resolved_bootstrap,
         verbose = arguments$verbose,
-        strict_bootstrap_selectors = TRUE
+        strict_bootstrap_selectors = TRUE,
+        scope_surveys = inv$survey_id
       )
       failed_surveys <- outcomes$clean$units[
         status == "failed", unique(survey_id)
@@ -668,7 +751,8 @@ pd_run_pipeline <- function(
         bootstrap = arguments$bootstrap,
         bootstrap_entities = resolved_bootstrap,
         verbose = arguments$verbose,
-        strict_bootstrap_selectors = TRUE
+        strict_bootstrap_selectors = TRUE,
+        scope_surveys = inv$survey_id
       )
       failed_metadata <- outcomes$metadata$units[
         status %in% c("failed", "skipped"), unique(entity_id)
@@ -771,7 +855,7 @@ pd_run_pipeline <- function(
   result <- new_pipdata_pipeline_result(
     run_id = run_id,
     stage_results = stage_results,
-    warnings = list(),
+    warnings = run_warnings,
     errors = run_errors,
     plan_hashes = plan_hashes,
     manifest_before = manifest_before,
