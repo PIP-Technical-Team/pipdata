@@ -5,8 +5,15 @@
 #' that names the exact version of every file the release uses. Read a file
 #' of the release with [pd_release_read()].
 #'
+#' PFW is the source of truth of the release. Before anything else, the
+#' function checks that the release's saved PFW is still the file on its
+#' release branch on GitHub (the `gh_raw_sha` pipaux saves with it); when it
+#' is not, or when GitHub cannot be reached, it stops: run the `aux` stage
+#' again first.
+#'
 #' The record lists, for each processed file of a survey that the release's
-#' PFW lists (rows with `inpovcal == 1`): the cleaned data (`"data"`), its
+#' PFW lists (rows with `inpovcal == 1`; country, survey year, survey
+#' acronym and welfare type must match): the cleaned data (`"data"`), its
 #' metadata (`"metadata"`), the price-adjusted file (`"deflated"`) and the
 #' saved mean (`"mean"`). A processed file is a file with a price-adjusted
 #' version in the shared survey list (master inventory); the versions of its
@@ -37,7 +44,10 @@
 #'   `TRUE` when nothing changed and stamp kept the saved record; `record`,
 #'   the record, a `data.table` with the columns `pip_id` (for `"aux"` rows,
 #'   the measure: `"cpi"`, `"ppp"`, `"pop"` or `"pfw"`), `kind`, `alias`,
-#'   `version_id` and `content_hash`.
+#'   `version_id` and `content_hash`; `pfw_without_files`, the surveys PFW
+#'   lists that have no processed file (`country_code`, `surveyid_year`,
+#'   `survey_acronym`, `welfare_type`). They are reported, not recorded, and
+#'   do not stop the record.
 #'
 #' @family pd_release_record pipeline
 #' @export
@@ -57,6 +67,7 @@ pd_release_record <- function(
   .pd_register_pipeline_stores(only_missing = TRUE)
 
   aux <- pd_release_aux_rows()
+  pd_release_pfw_check(aux[pip_id == "pfw", version_id])
   pfw <- pipload::pip_read(
     "pfw",
     version = aux[pip_id == "pfw", version_id],
@@ -67,7 +78,8 @@ pd_release_record <- function(
   if (is.null(master)) {
     master <- pipload::load_pip_master_inventory(verbose = verbose)
   }
-  files <- pd_release_processed_files(master, pfw, countries)
+  listed <- pd_release_pfw_keys(pfw, countries)
+  files <- pd_release_processed_files(master, listed)
   if (!nrow(files)) {
     rlang::abort(
       paste(
@@ -77,6 +89,7 @@ pd_release_record <- function(
       class = c("pipdata_release_record_error", "piperr")
     )
   }
+  pfw_without_files <- listed[!files, on = names(listed)]
 
   surveys <- data.table::rbindlist(list(
     files[, .(
@@ -157,14 +170,16 @@ pd_release_record <- function(
     counts <- record[, .N, by = kind]
     cli::cli_inform(c(
       "i" = "Release record {saved$version_id}: {paste(counts$kind, counts$N, collapse = ', ')}.",
-      "i" = if (isTRUE(saved$skipped)) "Nothing changed; the saved record is kept."
+      "i" = if (isTRUE(saved$skipped)) "Nothing changed; the saved record is kept.",
+      "i" = "PFW surveys without a processed file: {nrow(pfw_without_files)}."
     ))
   }
 
   return(list(
     version_id = saved$version_id,
     skipped = isTRUE(saved$skipped),
-    record = record[]
+    record = record[],
+    pfw_without_files = pfw_without_files[]
   ))
 }
 
@@ -287,12 +302,43 @@ pd_release_aux_rows <- function(measures = c("cpi", "ppp", "pop", "pfw")) {
   return(rows)
 }
 
+# The surveys PFW lists for the release (rows with inpovcal == 1): one row
+# per country, survey year, survey acronym and welfare type.
+pd_release_pfw_keys <- function(pfw, countries) {
+  key_columns <- c(
+    "country_code", "surveyid_year", "survey_acronym", "welfare_type"
+  )
+  if (!all(c(key_columns, "inpovcal") %in% names(pfw))) {
+    rlang::abort(
+      paste(
+        "The release record was not saved: PFW has no column",
+        paste(setdiff(c(key_columns, "inpovcal"), names(pfw)), collapse = ", ")
+      ),
+      class = c("pipdata_release_record_error", "piperr")
+    )
+  }
+  listed <- data.table::as.data.table(pfw)[
+    inpovcal == 1,
+    .(
+      country_code = toupper(as.character(country_code)),
+      surveyid_year = as.integer(surveyid_year),
+      survey_acronym = toupper(as.character(survey_acronym)),
+      welfare_type = tolower(as.character(welfare_type))
+    )
+  ] |>
+    unique()
+  if (!is.null(countries)) {
+    listed <- listed[country_code %in% countries]
+  }
+  return(listed[])
+}
+
 # The processed files of the surveys PFW lists: rows of the shared list with
-# a price-adjusted version, whose country, year and survey acronym (the first
-# three parts of pip_id) are in PFW.
-pd_release_processed_files <- function(master, pfw, countries) {
-  key_columns <- c("country_code", "surveyid_year", "survey_acronym")
-  listed <- .pd_completeness_pfw_keys(pfw, key_columns)
+# a price-adjusted version whose country, year, survey acronym and welfare
+# type (the first four parts of pip_id; INC is income, CON consumption) are
+# in `listed`.
+pd_release_processed_files <- function(master, listed) {
+  key_columns <- names(listed)
 
   files <- data.table::copy(data.table::as.data.table(master))
   columns <- c(
@@ -316,17 +362,19 @@ pd_release_processed_files <- function(master, pfw, countries) {
     toupper(files$pip_id),
     "_",
     fixed = TRUE,
-    keep = 1:3
+    keep = 1:4
   )
   files[, `:=`(
     country_code = parts[[1L]],
     surveyid_year = suppressWarnings(as.integer(parts[[2L]])),
-    survey_acronym = parts[[3L]]
+    survey_acronym = parts[[3L]],
+    welfare_type = data.table::fcase(
+      parts[[4L]] == "INC", "income",
+      parts[[4L]] == "CON", "consumption",
+      default = NA_character_
+    )
   )]
   files <- files[listed, on = key_columns, nomatch = NULL]
-  if (!is.null(countries)) {
-    files <- files[country_code %in% countries]
-  }
 
   repeated <- unique(files$pip_id[duplicated(files$pip_id)])
   if (length(repeated)) {
@@ -390,4 +438,87 @@ pd_release_mean_row <- function(pip_id, version_deflated) {
 
   row[, `:=`(version_id = version, content_hash = sidecar$content_hash)]
   return(row)
+}
+
+# PFW is the source of truth of the release: the saved PFW must still be the
+# file on its release branch on GitHub. pipaux saves the GitHub file and its
+# SHA with PFW (sidecar entry `gh`) and checks it when the `aux` stage runs;
+# this checks it again when the release is recorded. It compares with the
+# release branch, not with DEV: DEV moves on to later releases.
+pd_release_pfw_check <- function(version) {
+  sidecar <- pipload::pip_read(
+    "pfw",
+    version = version,
+    alias = "aux",
+    verbose = FALSE,
+    metadata_only = TRUE
+  )
+  entries <- sidecar$gh
+  if (is.data.frame(entries)) {
+    entries <- lapply(seq_len(nrow(entries)), function(i) as.list(entries[i, ]))
+  } else if (length(entries) && !is.list(entries[[1L]])) {
+    entries <- list(entries)
+  }
+  fields <- c("owner", "repo", "branch", "file_path", "gh_raw_sha")
+  complete <- length(entries) > 0L && all(vapply(
+    entries,
+    function(entry) {
+      all(vapply(
+        fields,
+        function(field) {
+          value <- entry[[field]]
+          length(value) == 1L && !is.na(value) && nzchar(value)
+        },
+        logical(1)
+      ))
+    },
+    logical(1)
+  ))
+  if (!complete) {
+    rlang::abort(
+      paste(
+        "The release record was not saved: the saved PFW does not say which",
+        "GitHub file it came from. Run the `aux` stage again."
+      ),
+      class = c("pipdata_release_record_error", "piperr")
+    )
+  }
+
+  for (entry in entries) {
+    on_github <- tryCatch(
+      pd_github_file_sha(
+        owner = entry$owner,
+        repo = entry$repo,
+        branch = entry$branch,
+        file_path = entry$file_path
+      ),
+      error = function(cnd) conditionMessage(cnd)
+    )
+    if (!identical(on_github, entry$gh_raw_sha)) {
+      rlang::abort(
+        c(
+          "The release record was not saved: the saved PFW is not the file on GitHub.",
+          "x" = paste0(
+            entry$owner, "/", entry$repo, "@", entry$branch, " ",
+            entry$file_path, ": saved ", entry$gh_raw_sha, ", GitHub ",
+            on_github
+          ),
+          "i" = "Run the `aux` stage, then `process`, `means` and `record`."
+        ),
+        class = c("pipdata_release_record_error", "piperr")
+      )
+    }
+  }
+  return(invisible(TRUE))
+}
+
+# The SHA of one file on a GitHub branch. A function of its own so that tests
+# can replace it.
+pd_github_file_sha <- function(owner, repo, branch, file_path) {
+  pipfun::get_file_info_from_gh(
+    owner = owner,
+    repo = repo,
+    branch = branch,
+    file_path = file_path
+  )$sha
 }

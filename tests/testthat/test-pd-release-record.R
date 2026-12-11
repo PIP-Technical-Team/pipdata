@@ -35,27 +35,60 @@ local_record_stores <- function(env = parent.frame()) {
 }
 
 # Save one table and return its version and content hash.
-write_one <- function(x, id, alias) {
-  saved <- pipload::pip_write(x, id, alias = alias, verbose = FALSE)
+write_one <- function(x, id, alias, metadata = list()) {
+  saved <- pipload::pip_write(
+    x,
+    id,
+    alias = alias,
+    metadata = metadata,
+    verbose = FALSE
+  )
   return(list(
     version_id = saved$version_id,
     content_hash = saved$metadata$content_hash
   ))
 }
 
-# CPI, PPP, population and a PFW that lists Colombia 2020. Peru 2020 is in
-# PFW with inpovcal 0: the release does not use it.
-write_aux <- function() {
+# The GitHub file the test PFW comes from, as pipaux saves it.
+PFW_GH <- list(
+  file_path = "pfw.dta",
+  ext = "dta",
+  owner = "PIP-Technical-Team",
+  repo = "aux_pfw",
+  branch = "20261207_TEST",
+  gh_raw_sha = "sha-saved"
+)
+
+# GitHub, replaced: the PFW file on the release branch has this SHA (or the
+# lookup fails with this error).
+local_github <- function(sha = "sha-saved", error = NULL,
+                         env = parent.frame()) {
+  testthat::local_mocked_bindings(
+    pd_github_file_sha = function(owner, repo, branch, file_path) {
+      if (!is.null(error)) {
+        rlang::abort(error)
+      }
+      sha
+    },
+    .env = env
+  )
+}
+
+# CPI, PPP, population and a PFW that lists Colombia 2020 income, Colombia
+# 1980 income (no file is processed for 1980) and Bolivia 2020 consumption.
+# Peru 2020 is in PFW with inpovcal 0: the release does not use it.
+write_aux <- function(gh = PFW_GH) {
   write_one(data.table::data.table(cpi = 1), "cpi", "aux")
   write_one(data.table::data.table(ppp = 2), "ppp", "aux")
   write_one(data.table::data.table(pop = 3), "pop", "aux")
   pfw <- data.table::data.table(
-    country_code = c("COL", "PER"),
-    surveyid_year = 2020L,
-    survey_acronym = c("GEIH", "ENAHO"),
-    inpovcal = c(1L, 0L)
+    country_code = c("COL", "COL", "PER", "BOL"),
+    surveyid_year = c(2020L, 1980L, 2020L, 2020L),
+    survey_acronym = c("GEIH", "ENH", "ENAHO", "EH"),
+    welfare_type = c("income", "income", "income", "consumption"),
+    inpovcal = c(1L, 1L, 0L, 1L)
   )
-  write_one(pfw, "pfw", "aux")
+  write_one(pfw, "pfw", "aux", metadata = list(gh = gh))
   invisible(NULL)
 }
 
@@ -94,13 +127,20 @@ count_record_versions <- function() {
 
 test_that("the record lists the release's files and reads them back", {
   local_record_stores()
+  local_github()
   write_aux()
   col_id <- "COL_2020_GEIH_INC_GPWG"
   per_id <- "PER_2020_ENAHO_INC_GPWG"
+  con_id <- "COL_2020_GEIH_CON_GPWG"
+  bol_id <- "BOL_2020_EH_CON_GPWG"
   master <- data.table::rbindlist(list(
     write_processed(col_id, c(1, 3), c(1, 3)),
     # Processed, but PFW does not use its survey (inpovcal 0).
-    write_processed(per_id, c(2, 2), c(1, 1))
+    write_processed(per_id, c(2, 2), c(1, 1)),
+    # Processed, but PFW lists Colombia 2020 for income only.
+    write_processed(con_id, c(2, 2), c(1, 1)),
+    # Consumption, and PFW lists it as consumption: recorded.
+    write_processed(bol_id, c(2, 2), c(1, 1))
   ))
   pd_survey_means(master = master, verbose = FALSE)
 
@@ -115,14 +155,26 @@ test_that("the record lists the release's files and reads them back", {
     paste(record$kind, record$pip_id),
     c(
       "aux cpi", "aux ppp", "aux pop", "aux pfw",
-      paste(c("data", "metadata", "deflated", "mean"), col_id)
+      paste(c("data", "metadata", "deflated", "mean"), col_id),
+      paste(c("data", "metadata", "deflated", "mean"), bol_id)
     )
   )
   expect_identical(
-    record[kind == "deflated", version_id],
+    record[kind == "deflated" & pip_id == col_id, version_id],
     master[pip_id == col_id, version_id_deflated]
   )
   expect_false(anyNA(record$content_hash))
+
+  # PFW lists Colombia 1980 and no file was processed: reported.
+  expect_identical(
+    saved$pfw_without_files,
+    data.table::data.table(
+      country_code = "COL",
+      surveyid_year = 1980L,
+      survey_acronym = "ENH",
+      welfare_type = "income"
+    )
+  )
 
   # (1 * 1 + 3 * 3) / (1 + 3) = 2.5
   expect_identical(pd_release_read(col_id, "mean")$mean, 2.5)
@@ -159,6 +211,7 @@ test_that("the record lists the release's files and reads them back", {
 
 test_that("an older record still reads the content it recorded", {
   local_record_stores()
+  local_github()
   write_aux()
   pip_id <- "COL_2020_GEIH_INC_GPWG"
   master <- write_processed(pip_id, c(1, 3), c(1, 3))
@@ -207,6 +260,7 @@ test_that("an older record still reads the content it recorded", {
 
 test_that("a processed file without its mean stops the record", {
   local_record_stores()
+  local_github()
   write_aux()
   ids <- c("COL_2020_GEIH_INC_GPWG", "COL_2020_GEIH_INC_GROUP")
   master <- data.table::rbindlist(list(
@@ -228,4 +282,66 @@ test_that("a processed file without its mean stops the record", {
   record <- pd_release_record(master = master, verbose = FALSE)$record
   expect_identical(record[kind == "mean", pip_id], ids[[1L]])
   expect_identical(nrow(record[pip_id == ids[[2L]]]), 3L)
+})
+
+test_that("the record stops when the saved PFW is not the file on GitHub", {
+  local_record_stores()
+  pip_id <- "COL_2020_GEIH_INC_GPWG"
+
+  # The release branch moved after the aux stage saved PFW.
+  local_github(sha = "sha-newer")
+  write_aux()
+  master <- write_processed(pip_id, c(1, 3), c(1, 3))
+  pd_survey_means(master = master, verbose = FALSE)
+  expect_error(
+    pd_release_record(master = master, verbose = FALSE),
+    "sha-newer",
+    class = "pipdata_release_record_error"
+  )
+
+  # GitHub cannot be reached: no check, no record.
+  local_github(error = "no network")
+  expect_error(
+    pd_release_record(master = master, verbose = FALSE),
+    "no network",
+    class = "pipdata_release_record_error"
+  )
+
+  expect_identical(count_record_versions(), 0L)
+
+  # The same PFW as on GitHub: recorded.
+  local_github()
+  expect_no_error(pd_release_record(master = master, verbose = FALSE))
+  expect_identical(count_record_versions(), 1L)
+})
+
+test_that("the record stops when the saved PFW has no GitHub file", {
+  local_record_stores()
+  local_github()
+  write_aux(gh = list())
+  master <- write_processed("COL_2020_GEIH_INC_GPWG", c(1, 3), c(1, 3))
+  pd_survey_means(master = master, verbose = FALSE)
+
+  expect_error(
+    pd_release_record(master = master, verbose = FALSE),
+    "which GitHub file",
+    class = "pipdata_release_record_error"
+  )
+  expect_identical(count_record_versions(), 0L)
+})
+
+test_that("no processed file in PFW stops with a clear message", {
+  local_record_stores()
+  local_github()
+  write_aux()
+  master <- data.table::data.table(
+    pip_id = "COL_2020_GEIH_INC_GPWG",
+    version_id_deflated = NA_character_
+  )
+
+  expect_error(
+    pd_release_record(master = master, verbose = FALSE),
+    "no processed file",
+    class = "pipdata_release_record_error"
+  )
 })

@@ -28,7 +28,10 @@ A list: \code{version_id}, the saved record's version (pass it to
 \code{TRUE} when nothing changed and stamp kept the saved record; \code{record},
 the record, a \code{data.table} with the columns \code{pip_id} (for \code{"aux"} rows,
 the measure: \code{"cpi"}, \code{"ppp"}, \code{"pop"} or \code{"pfw"}), \code{kind}, \code{alias},
-\code{version_id} and \code{content_hash}.
+\code{version_id} and \code{content_hash}; \code{pfw_without_files}, the surveys PFW
+lists that have no processed file (\code{country_code}, \code{surveyid_year},
+\code{survey_acronym}, \code{welfare_type}). They are reported, not recorded, and
+do not stop the record.
 }
 \description{
 Saves the release record: one table, saved through stamp as
@@ -37,8 +40,15 @@ that names the exact version of every file the release uses. Read a file
 of the release with \code{\link[=pd_release_read]{pd_release_read()}}.
 }
 \details{
+PFW is the source of truth of the release. Before anything else, the
+function checks that the release's saved PFW is still the file on its
+release branch on GitHub (the \code{gh_raw_sha} pipaux saves with it); when it
+is not, or when GitHub cannot be reached, it stops: run the \code{aux} stage
+again first.
+
 The record lists, for each processed file of a survey that the release's
-PFW lists (rows with \code{inpovcal == 1}): the cleaned data (\code{"data"}), its
+PFW lists (rows with \code{inpovcal == 1}; country, survey year, survey
+acronym and welfare type must match): the cleaned data (\code{"data"}), its
 metadata (\code{"metadata"}), the price-adjusted file (\code{"deflated"}) and the
 saved mean (\code{"mean"}). A processed file is a file with a price-adjusted
 version in the shared survey list (master inventory); the versions of its
