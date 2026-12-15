@@ -15,7 +15,7 @@ pd_canonical_projection <- function(x, keys, columns = names(x)) {
 }
 
 pd_build_aux_projection_indexes <- function(objects) {
-  allowed <- c("pfw", "cpi", "ppp", "pop", "gdp", "pce")
+  allowed <- c("pfw", "cpi", "ppp", "pop", "gdp", "pce", "gdm")
   measures <- names(objects)
   if (is.list(objects) && !length(objects)) {
     return(list())
@@ -51,7 +51,7 @@ pd_build_aux_projection_indexes <- function(objects) {
       table[, .pd_year := as.integer(get(year_column))]
       table[, .pd_survey_acronym := toupper(as.character(survey_acronym))]
       keys <- c(keys, ".pd_year", ".pd_survey_acronym")
-    } else if (measure %in% c("pop", "gdp", "pce")) {
+    } else if (measure %in% c("pop", "gdp", "pce", "gdm")) {
       if (!"year" %in% names(table)) {
         rlang::abort(
           paste("Auxiliary", measure, "data lack year."),
@@ -88,6 +88,7 @@ pd_indexed_aux_rows <- function(indexes, measure, keys) {
     pop = table[.(keys$country_code, keys$surveyid_year), nomatch = 0L],
     gdp = table[.(keys$country_code, keys$surveyid_year), nomatch = 0L],
     pce = table[.(keys$country_code, keys$surveyid_year), nomatch = 0L],
+    gdm = table[.(keys$country_code, keys$surveyid_year), nomatch = 0L],
     rlang::abort(
       paste("Unsupported auxiliary projection index:", measure),
       class = "pipdata_dependency_input_ambiguous"
@@ -99,6 +100,16 @@ pd_indexed_aux_rows <- function(indexes, measure, keys) {
   }
   data.table::setattr(selected, "sorted", NULL)
   selected[]
+}
+
+# The gdm rows (survey means of grouped data) of one survey's country and
+# year, without the projection index.
+pd_select_gdm_rows <- function(gdm, keys) {
+  gdm <- data.table::as.data.table(gdm)
+  gdm[
+    toupper(as.character(country_code)) == keys$country_code &
+      as.integer(year) == keys$surveyid_year
+  ]
 }
 
 pd_select_aux <- function(aux, measure, country, year = NULL,
@@ -377,7 +388,7 @@ pd_build_input_rows <- function(stage, entity_id, components) {
   components <- data.table::as.data.table(data.table::copy(components))
   required <- c("name", "version_id", "content_hash")
   allowed <- list(
-    clean = c("dlw", "pfw"),
+    clean = c("dlw", "pfw", "aux_gdm"),
     metadata = c(
       "clean_data", "aux_cpi", "aux_ppp", "aux_pop", "aux_gdp",
       "aux_pce"
@@ -524,6 +535,26 @@ pd_entity_input_state <- function(snapshot, row, stage, measures) {
       version_id = c(dlw_version, pfw_receipt$version_id),
       content_hash = c(dlw_hash, pd_hash_object(pfw$data))
     )
+    # A GROUP file is turned into synthetic data from its gdm mean, so the gdm
+    # rows of its country and year are a clean input: a new mean cleans that
+    # survey again, and no other.
+    if (identical(keys$module, "GROUP") &&
+        !is.null(snapshot$aux$objects$gdm)) {
+      gdm_rows <- if (is.null(indexes)) {
+        pd_select_gdm_rows(snapshot$aux$objects$gdm, keys)
+      } else {
+        pd_indexed_aux_rows(indexes, "gdm", keys)
+      }
+      gdm_receipt <- pd_aux_catalog_version(snapshot, "gdm")
+      components <- data.table::rbindlist(list(
+        components,
+        data.table::data.table(
+          name = "aux_gdm",
+          version_id = gdm_receipt$version_id,
+          content_hash = pd_hash_object(pd_canonical_snapshot_table(gdm_rows))
+        )
+      ))
+    }
   } else {
     upstream <- if (identical(stage, "metadata")) {
       data.table::data.table(
@@ -582,7 +613,7 @@ pd_input_change_reason <- function(stage, name) {
     dlw = "dlw_changed", pfw = "pfw_changed",
     aux_cpi = "aux_cpi_changed", aux_ppp = "aux_ppp_changed",
     aux_pop = "aux_pop_changed", aux_gdp = "aux_gdp_changed",
-    aux_pce = "aux_pce_changed"
+    aux_pce = "aux_pce_changed", aux_gdm = "aux_gdm_changed"
   )
   reason <- unname(reasons[[name]])
   if (is.null(reason)) {

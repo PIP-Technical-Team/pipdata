@@ -371,7 +371,8 @@ c4_pipeline_run <- function(
   fault_point = NULL,
   recoverable_stage = NULL,
   recoverable_entity = NULL,
-  countries = NULL
+  countries = NULL,
+  clean_only = FALSE
 ) {
   real_catalog_query <- stamp::st_catalog_query
   real_versions <- stamp::st_versions
@@ -650,7 +651,8 @@ c4_pipeline_run <- function(
             checkpoint_size = checkpoint_size,
             checkpoint_seconds = checkpoint_seconds,
             verbose = FALSE,
-            countries = countries
+            countries = countries,
+            clean_only = clean_only
           ),
           pd_dependency_context = function(...) fixture$context,
           pd_code_fingerprints = function(...) fixture$fingerprints,

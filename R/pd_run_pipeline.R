@@ -1,8 +1,13 @@
 .PD_PIPELINE_MEASURES <- c("pfw", "cpi", "ppp", "pop", "gdp", "pce")
 
+# A clean-only run formats and saves the surveys and stops. Formatting needs
+# PFW, and the survey mean of grouped data (gdm) for GROUP files; no price
+# table is read.
+.PD_CLEAN_ONLY_MEASURES <- c("pfw", "gdm")
+
 pd_validate_pipeline_arguments <- function(
   force, verbose, force_surveys, bootstrap, bootstrap_entities,
-  checkpoint_size, checkpoint_seconds
+  checkpoint_size, checkpoint_seconds, clean_only = FALSE
 ) {
   logical_scalar <- function(value, name) {
     if (!is.logical(value) || length(value) != 1L || is.na(value)) {
@@ -28,6 +33,7 @@ pd_validate_pipeline_arguments <- function(
   logical_scalar(force, "force")
   logical_scalar(verbose, "verbose")
   logical_scalar(bootstrap, "bootstrap")
+  logical_scalar(clean_only, "clean_only")
   if (isTRUE(force) && !is.null(force_surveys)) {
     cli::cli_abort(.force_exclusive_msg, class = "piperr")
   }
@@ -66,7 +72,8 @@ pd_validate_pipeline_arguments <- function(
       bootstrap_entities, "bootstrap_entities"
     ),
     checkpoint_size = as.integer(checkpoint_size),
-    checkpoint_seconds = as.numeric(checkpoint_seconds)
+    checkpoint_seconds = as.numeric(checkpoint_seconds),
+    clean_only = clean_only
   ))
 }
 
@@ -331,6 +338,11 @@ pd_final_retained_manifest <- function(execution) {
 #'   of three-letter country codes. With codes, only the validated surveys of
 #'   those countries are processed. The surveys of every other country keep
 #'   their stored files and their inventory rows unchanged.
+#' @param clean_only Logical scalar. `TRUE` runs the clean stage only: each
+#'   survey is formatted, checked and saved, and the run stops. Planning reads
+#'   PFW and `gdm` (the survey mean of grouped data) only, so a survey with no
+#'   CPI, PPP or PCE value is still formatted. The metadata and deflate stages
+#'   are not run and their results are `NULL`.
 #'
 #' @return A visible `pipdata_pipeline_result`. This differs intentionally from
 #'   the legacy stage wrappers, which continue to return master inventories.
@@ -371,7 +383,8 @@ pd_final_retained_manifest <- function(execution) {
 #' manifest, without a persisted run cursor or an exactly-once guarantee.
 #'
 #' The legacy route always uses the canonical auxiliary measures `pfw`, `cpi`,
-#' `ppp`, `pop`, `gdp`, and `pce`. Production activation remains blocked until
+#' `ppp`, `pop`, `gdp`, and `pce`; a clean-only run uses `pfw` and `gdm`.
+#' Production activation remains blocked until
 #' signed target Windows/SMB fencing and immutable unique-rename evidence are
 #' complete.
 #'
@@ -479,13 +492,14 @@ pd_run_pipeline <- function(
   checkpoint_size = 25L,
   checkpoint_seconds = Inf,
   recipes = NULL,
-  countries = NULL
+  countries = NULL,
+  clean_only = FALSE
 ) {
   if (!is.null(recipes)) {
     if (!is.null(inv) || !identical(force, FALSE) || !is.null(force_surveys) ||
         !identical(bootstrap, FALSE) || !is.null(bootstrap_entities) ||
         !identical(checkpoint_size, 25L) || !identical(checkpoint_seconds, Inf) ||
-        !is.null(countries)) {
+        !is.null(countries) || !identical(clean_only, FALSE)) {
       rlang::abort("The recipes route is incremental only; nondefault legacy controls are unsupported.",
                     class = "pipdata_engine_recipe_error")
     }
@@ -501,7 +515,8 @@ pd_run_pipeline <- function(
     bootstrap,
     bootstrap_entities,
     checkpoint_size,
-    checkpoint_seconds
+    checkpoint_seconds,
+    clean_only
   )
   countries <- .normalize_dlw_countries(countries)
   started_at <- Sys.time()
@@ -614,10 +629,19 @@ pd_run_pipeline <- function(
     force = arguments$force,
     force_surveys = resolved_force,
     verbose = arguments$verbose,
-    measures = .PD_PIPELINE_MEASURES,
-    metadata_measures = c("cpi", "ppp", "pop"),
+    measures = if (arguments$clean_only) {
+      .PD_CLEAN_ONLY_MEASURES
+    } else {
+      .PD_PIPELINE_MEASURES
+    },
+    metadata_measures = if (arguments$clean_only) {
+      character()
+    } else {
+      c("cpi", "ppp", "pop")
+    },
     strict_bootstrap_selectors = TRUE,
-    scope_surveys = inv$survey_id
+    scope_surveys = inv$survey_id,
+    clean_only = arguments$clean_only
   )
   manifest_before <- execution$manifest_identity
   initial_plan_hash <- pd_plan_hash(execution)
@@ -691,7 +715,8 @@ pd_run_pipeline <- function(
       release_primary <- clean$error
     }
 
-    if (!terminal) {
+    # A clean-only run stops after the clean stage.
+    if (!terminal && !arguments$clean_only) {
       active_stage <- "metadata"
       execution <- pd_refresh_execution_facts(
         execution,
@@ -741,7 +766,7 @@ pd_run_pipeline <- function(
       }
     }
 
-    if (!terminal) {
+    if (!terminal && !arguments$clean_only) {
       active_stage <- "deflate"
       execution <- pd_refresh_execution_facts(
         execution,

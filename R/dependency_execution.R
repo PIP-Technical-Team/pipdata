@@ -318,7 +318,8 @@ pd_build_dependency_snapshot <- function(
   aux = NULL,
   catalogs = NULL,
   fingerprints = NULL,
-  scope_surveys = NULL
+  scope_surveys = NULL,
+  clean_only = FALSE
 ) {
   if (is.null(aux)) {
     aux <- pd_freeze_aux_snapshot(measures, verbose)
@@ -348,6 +349,10 @@ pd_build_dependency_snapshot <- function(
   # Without a scope the facts of every survey are computed.
   if (!is.null(scope_surveys)) {
     snapshot$scope_surveys <- scope_surveys
+  }
+  # A clean-only run plans the clean stage only (see pd_snapshot_current()).
+  if (isTRUE(clean_only)) {
+    snapshot$clean_only <- TRUE
   }
   snapshot$current <- pd_snapshot_current(snapshot)
   return(snapshot)
@@ -509,7 +514,8 @@ pd_prepare_dependency_facts <- function(
   aux = NULL,
   catalogs = NULL,
   fingerprints = NULL,
-  scope_surveys = NULL
+  scope_surveys = NULL,
+  clean_only = FALSE
 ) {
   if (!is.list(context) || !is.character(context$scope_id) ||
       length(context$scope_id) != 1L || is.na(context$scope_id) ||
@@ -543,7 +549,8 @@ pd_prepare_dependency_facts <- function(
     aux = aux,
     catalogs = catalogs,
     fingerprints = fingerprints,
-    scope_surveys = scope_surveys
+    scope_surveys = scope_surveys,
+    clean_only = clean_only
   )
   snapshot$facts <- pd_snapshot_facts(snapshot, manifest)
   snapshot$snapshot_identity <- pd_snapshot_identity(snapshot, manifest)
@@ -571,7 +578,8 @@ pd_refresh_execution_facts <- function(
     verbose = verbose,
     aux = execution$snapshot$aux,
     fingerprints = execution$snapshot$fingerprints,
-    scope_surveys = scope_surveys
+    scope_surveys = scope_surveys,
+    clean_only = isTRUE(execution$snapshot$clean_only)
   )
   snapshot$facts <- pd_snapshot_facts(snapshot, execution$manifest)
   snapshot$snapshot_identity <- pd_snapshot_identity(
@@ -759,6 +767,13 @@ pd_snapshot_current <- function(snapshot) {
   # its inputs (for example no PCE value for its year) must not stop the run.
   if (!is.null(snapshot$scope_surveys) && nrow(master)) {
     master <- master[survey_id %in% snapshot$scope_surveys]
+  }
+  # A clean-only run has no metadata or deflate work, so it computes no facts
+  # for those stages: they need CPI, PPP and population values, which a
+  # clean-only run does not load. Without this, a rerun stopped in planning
+  # as soon as one survey had been cleaned before.
+  if (isTRUE(snapshot$clean_only)) {
+    master <- master[0L]
   }
   for (i in seq_len(nrow(master))) {
     row <- master[i]
@@ -1257,7 +1272,8 @@ pd_prepare_execution_locked <- function(
   measures = c("pfw", "cpi", "ppp", "pop", "gdp", "pce"),
   metadata_measures = c("cpi", "ppp", "pop"),
   strict_bootstrap_selectors = FALSE,
-  scope_surveys = NULL
+  scope_surveys = NULL,
+  clean_only = FALSE
 ) {
   prepared <- pd_prepare_dependency_facts(
     inv = inv,
@@ -1266,7 +1282,8 @@ pd_prepare_execution_locked <- function(
     measures = measures,
     metadata_measures = metadata_measures,
     verbose = verbose,
-    scope_surveys = scope_surveys
+    scope_surveys = scope_surveys,
+    clean_only = clean_only
   )
   snapshot <- prepared$snapshot
   plan <- pd_dependency_plan(

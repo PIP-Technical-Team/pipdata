@@ -4,7 +4,7 @@ test_that("pd_run_pipeline has the frozen public signature", {
     c(
       "inv", "force", "verbose", "force_surveys", "bootstrap",
       "bootstrap_entities", "checkpoint_size", "checkpoint_seconds", "recipes",
-      "countries"
+      "countries", "clean_only"
     )
   )
   expect_identical(formals(pd_run_pipeline)$inv, NULL)
@@ -16,6 +16,7 @@ test_that("pd_run_pipeline has the frozen public signature", {
   expect_identical(formals(pd_run_pipeline)$checkpoint_seconds, Inf)
   expect_identical(formals(pd_run_pipeline)$recipes, NULL)
   expect_identical(formals(pd_run_pipeline)$countries, NULL)
+  expect_identical(formals(pd_run_pipeline)$clean_only, FALSE)
 })
 
 test_that("pipeline pure guards precede lease and storage access", {
@@ -2145,4 +2146,62 @@ test_that("a survey outside the scope that cannot match its inputs does not stop
   expect_false(not_validated_run$result$terminal)
   expect_length(not_validated_run$result$errors, 0L)
   expect_length(not_validated_run$result$warnings, 1L)
+})
+
+test_that("a clean-only run formats a survey with no price values, first run and rerun", {
+  fixture <- c4_pipeline_fixture()
+  # A survey whose country has no CPI, PPP, population, GDP or PCE row.
+  new_survey <- "BRB_2016_BSLC_V01_M_V01_A_GMD_GPWG"
+  c4_pipeline_change_aux(fixture, "pfw", function(pfw) {
+    data.table::rbindlist(list(pfw, data.table::data.table(
+      country_code = "BRB", surveyid_year = 2016L, survey_acronym = "BSLC",
+      welfare_type = "consumption", inpovcal = 1L, cpi_domain = 1L,
+      ppp_domain = 1L, gdp_domain = 1L, pce_domain = 1L, pop_domain = 1L,
+      cpi_domain_var = "urban", ppp_domain_var = "urban"
+    )))
+  })
+  # A clean-only run reads gdm, the survey means of grouped data.
+  c4_pipeline_external_output(
+    fixture, "aux", "gdm",
+    data.table::data.table(
+      country_code = "CHN", year = 2016L, reporting_level = "rural",
+      welfare_type = "consumption", survey_mean_lcu = 844.148
+    )
+  )
+  inv <- data.table::rbindlist(list(
+    fixture$inv,
+    fixture$inv[1L][, `:=`(
+      survey_id = new_survey,
+      latest_version_id = "dlw-2016-v1",
+      content_hash = "dlw-BRB-2016-h1",
+      file_path = paste0(new_survey, ".qs2"),
+      country_code = "BRB",
+      surveyid_year = 2016L,
+      survey_acronym = "BSLC",
+      module = "GPWG",
+      tool = "PC"
+    )]
+  ))
+
+  first <- c4_pipeline_run(fixture, inv = inv, clean_only = TRUE)
+
+  first_units <- c4_pipeline_units(first$result)
+  expect_identical(first$counters$workers$clean, new_survey)
+  expect_identical(first_units[survey_id == new_survey, status], "success")
+  expect_setequal(
+    first_units[survey_id != new_survey, unique(status)], "cached"
+  )
+  expect_null(first$result$stage_results$metadata)
+  expect_null(first$result$stage_results$deflate)
+  expect_identical(first$counters$workers$metadata, character())
+  expect_identical(first$counters$workers$deflate, character())
+
+  # Rerun: the survey is now in the shared survey list. Planning must not
+  # look for its price values.
+  second <- c4_pipeline_run(fixture, inv = inv, clean_only = TRUE)
+
+  second_units <- c4_pipeline_units(second$result)
+  expect_identical(second$counters$workers$clean, character())
+  expect_setequal(second_units$status, "cached")
+  expect_true(new_survey %in% second_units$survey_id)
 })

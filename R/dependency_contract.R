@@ -5,7 +5,8 @@
   "new_entity", "dlw_changed", "pfw_changed", "recode_spec_changed",
   "clean_code_changed", "metadata_code_changed", "deflate_code_changed",
   "aux_cpi_changed", "aux_ppp_changed", "aux_pop_changed",
-  "aux_gdp_changed", "aux_pce_changed", "upstream_output_changed",
+  "aux_gdp_changed", "aux_pce_changed", "aux_gdm_changed",
+  "upstream_output_changed",
   "output_missing", "output_drift", "forced", "unknown_provenance",
   "legacy_input_changed"
 )
