@@ -15,7 +15,9 @@
             "get_gd_type", "area_gd_clean", "format_wgt", "format_wlf",
             "check_wlf",
             "shift_subnatid", "pip_vars", "pd_validate_clean_output",
-            ".validate_clean_survey", ".assert_clean_eligible_inv_row"),
+            ".validate_clean_survey", ".assert_clean_eligible_inv_row",
+            "pd_synth_group_files", "pd_synth_group_file",
+            "pd_check_synth_area", "pd_synth_abort"),
   metadata = c(
     "pd_aux_attr", "pd_metadata_refresh", "pd_normalize_metadata_keys",
     "pd_validate_metadata_base", "pd_clean_store"
@@ -31,10 +33,16 @@
               "pd_clean_store")
 )
 
-.PD_FINGERPRINT_CONSTANTS <- list(clean = ".DOMAIN_COLS")
+.PD_FINGERPRINT_CONSTANTS <- list(clean = c(
+  ".DOMAIN_COLS", ".PD_SYNTH_NOBS", ".PD_SYNTH_MEAN_TOLERANCE",
+  ".PD_GDM_MONTHLY_TO_DAILY"
+))
 
 .PD_EXTERNAL_FINGERPRINT_COMPONENTS <- list(
-  clean = c("md_clean_data", "gd_clean_data", "md_compute_quantiles"),
+  clean = c(
+    "md_clean_data", "gd_clean_data", "md_compute_quantiles",
+    "sd_create_synth_vector"
+  ),
   deflate = "deflate_welfare_mean"
 )
 

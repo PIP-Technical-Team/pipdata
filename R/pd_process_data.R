@@ -246,6 +246,8 @@ pd_execute_clean <- function(action, inv_row, execution, recode_spec,
     df <- inv_dlw_load(inv_row)
     merged <- pd_cpfw_merge(df, execution$snapshot$aux$objects$pfw)
     clean <- pd_dlw_clean(merged, verbose = verbose, recode_spec = recode_spec)
+    # GROUP files: Lorenz points become synthetic data at the gdm mean.
+    clean <- pd_synth_group_files(clean, execution$snapshot$aux$objects$gdm)
     pd_validate_clean_output(clean)
     metadata <- pd_aux_attr(clean, execution$snapshot$aux$objects)
     expected <- pd_assert_clean_output_set(
