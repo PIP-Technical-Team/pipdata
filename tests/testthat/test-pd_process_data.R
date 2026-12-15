@@ -665,3 +665,61 @@ test_that("clean worker records a survey that could not be saved", {
   expect_true("pipdata_clean_receipt_invalid" %in% result$condition$classes)
   expect_match(result$condition$message, "permission denied", fixed = TRUE)
 })
+
+test_that("each saved cleaned file writes one log line with its store", {
+  pip_id <- "COL_2018_GEIH_INC_GPWG"
+  action <- data.table::data.table(
+    stage = "clean", entity_id = "survey", survey_id = "survey",
+    pip_id = NA_character_, action = "rebuild", input_hash = "input",
+    code_hash = "code", expected_pip_ids = list(pip_id)
+  )
+  execution <- list(
+    snapshot = list(aux = list(objects = list(pfw = data.table::data.table()))),
+    lease = list()
+  )
+  clean <- stats::setNames(list(data.table::data.table(x = 1)), pip_id)
+  receipt_success <- TRUE
+  testthat::local_mocked_bindings(
+    inv_dlw_load = function(...) data.table::data.table(),
+    pd_cpfw_merge = function(...) data.table::data.table(),
+    pd_dlw_clean = function(...) clean,
+    pd_validate_clean_output = function(clean) invisible(clean),
+    pd_aux_attr = function(...) stats::setNames(list(list()), pip_id),
+    pd_assert_clean_output_set = function(...) pip_id,
+    pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_save_receipt = function(x, id, alias, ...) {
+      list(
+        alias = alias, artifact = id, path = "p.qs2",
+        version_id = "v-saved", content_hash = "h",
+        skipped = FALSE, success = receipt_success, error = NULL
+      )
+    },
+    .package = "pipdata"
+  )
+  save_lines <- function() {
+    meta <- pipfun::log_get("pipdata_log")$logmeta
+    Filter(function(m) is.list(m) && identical(m$info, "clean_save"), meta)
+  }
+  inv_row <- data.table::data.table(
+    survey_id = "survey", status = "valid", data_available = "Yes"
+  )
+  before <- length(save_lines())
+
+  result <- pd_execute_clean(action, inv_row, execution, recode_spec = list())
+
+  expect_true(result$success)
+  lines <- save_lines()
+  expect_length(lines, before + 1L)
+  expect_identical(
+    lines[[length(lines)]][c("pip_id", "module", "store", "version_id")],
+    list(
+      pip_id = pip_id, module = "GPWG", store = "pip_pc",
+      version_id = "v-saved"
+    )
+  )
+
+  # A save that fails writes no line.
+  receipt_success <- FALSE
+  pd_execute_clean(action, inv_row, execution, recode_spec = list())
+  expect_length(save_lines(), before + 1L)
+})

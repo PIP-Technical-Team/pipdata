@@ -106,6 +106,29 @@ pd_clean_store <- function(pip_id) {
   return(data.table::fifelse(module == "ALL", "pip_tm", "pip_pc"))
 }
 
+# One line in pipdata's log per saved cleaned file: ID, module, store and
+# version. The log records and never decides: a logging failure does not
+# stop the save.
+pd_log_clean_save <- function(pip_id, store, version_id) {
+  tryCatch(
+    pipfun::log_add(
+      event = "info",
+      message = paste("Saved", pip_id, "in", store),
+      name = "pipdata_log",
+      args = list(),
+      logmeta = list(
+        info = "clean_save",
+        pip_id = pip_id,
+        module = toupper(sub("^.*_", "", pip_id)),
+        store = store,
+        version_id = version_id %||% NA_character_
+      )
+    ),
+    error = function(e) invisible(FALSE),
+    warning = function(w) invisible(FALSE)
+  )
+}
+
 pd_save_receipt <- function(x, id, alias, verbose = FALSE, lease = NULL) {
   if (!is.null(lease)) pd_lease_assert(lease)
   attempted_hash <- stamp::st_hash_obj(x)
