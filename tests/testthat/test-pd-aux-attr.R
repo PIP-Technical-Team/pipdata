@@ -39,3 +39,22 @@ test_that("the 2005 PPP round is left out of a survey's CPI and PPP values", {
     )
   )
 })
+
+test_that("with no price table, the clean step keeps only the file's attributes", {
+  # A clean-only run loads PFW and gdm only (plan 2026-12-15, R1).
+  clean <- data.table::data.table(welfare = c(1, 2), weight = c(1, 1))
+  data.table::setattr(clean, "country_code", "COL")
+  data.table::setattr(clean, "welfare_type", "income")
+  aux <- list(
+    pfw = data.table::data.table(country_code = "COL"),
+    gdm = data.table::data.table(country_code = "CHN", year = 2016L)
+  )
+
+  result <- pd_aux_attr(list(COL_2018_GEIH_INC_GPWG = clean), aux)
+
+  expect_named(result, "COL_2018_GEIH_INC_GPWG")
+  expect_setequal(
+    names(result$COL_2018_GEIH_INC_GPWG),
+    c("names", "class", "country_code", "welfare_type")
+  )
+})

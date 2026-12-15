@@ -102,16 +102,6 @@ pd_indexed_aux_rows <- function(indexes, measure, keys) {
   selected[]
 }
 
-# The gdm rows (survey means of grouped data) of one survey's country and
-# year, without the projection index.
-pd_select_gdm_rows <- function(gdm, keys) {
-  gdm <- data.table::as.data.table(gdm)
-  gdm[
-    toupper(as.character(country_code)) == keys$country_code &
-      as.integer(year) == keys$surveyid_year
-  ]
-}
-
 pd_select_aux <- function(aux, measure, country, year = NULL,
                           survey_acronym = NULL, reporting_level = NULL) {
   dt <- data.table::as.data.table(data.table::copy(aux))
@@ -540,11 +530,10 @@ pd_entity_input_state <- function(snapshot, row, stage, measures) {
     # survey again, and no other.
     if (identical(keys$module, "GROUP") &&
         !is.null(snapshot$aux$objects$gdm)) {
-      gdm_rows <- if (is.null(indexes)) {
-        pd_select_gdm_rows(snapshot$aux$objects$gdm, keys)
-      } else {
-        pd_indexed_aux_rows(indexes, "gdm", keys)
-      }
+      gdm_index <- indexes %||% pd_build_aux_projection_indexes(
+        snapshot$aux$objects["gdm"]
+      )
+      gdm_rows <- pd_indexed_aux_rows(gdm_index, "gdm", keys)
       gdm_receipt <- pd_aux_catalog_version(snapshot, "gdm")
       components <- data.table::rbindlist(list(
         components,

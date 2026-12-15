@@ -159,7 +159,10 @@ test_that("V14 return aliases and sentinels remain compatible", {
   expect_identical(legacy, master)
   expect_identical(data_level_column("area"), "area")
   expect_true(is.na(data_level_column("national")))
-  expect_identical(.PD_PIPELINE_MEASURES, c("pfw", "cpi", "ppp", "pop", "gdp", "pce"))
+  expect_identical(
+    .PD_PIPELINE_MEASURES,
+    c("pfw", "cpi", "ppp", "pop", "gdp", "pce", "gdm")
+  )
   aliases <- c("pip", "pip_meta", "pip_deflated", "pip_master", "pip_inv")
   context <- list(
     roots = as.list(stats::setNames(file.path("root", aliases), aliases))

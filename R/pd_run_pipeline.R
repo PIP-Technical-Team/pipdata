@@ -1,4 +1,4 @@
-.PD_PIPELINE_MEASURES <- c("pfw", "cpi", "ppp", "pop", "gdp", "pce")
+.PD_PIPELINE_MEASURES <- c("pfw", "cpi", "ppp", "pop", "gdp", "pce", "gdm")
 
 # A clean-only run formats and saves the surveys and stops. Formatting needs
 # PFW, and the survey mean of grouped data (gdm) for GROUP files; no price
@@ -383,7 +383,7 @@ pd_final_retained_manifest <- function(execution) {
 #' manifest, without a persisted run cursor or an exactly-once guarantee.
 #'
 #' The legacy route always uses the canonical auxiliary measures `pfw`, `cpi`,
-#' `ppp`, `pop`, `gdp`, and `pce`; a clean-only run uses `pfw` and `gdm`.
+#' `ppp`, `pop`, `gdp`, `pce` and `gdm`; a clean-only run uses `pfw` and `gdm`.
 #' Production activation remains blocked until
 #' signed target Windows/SMB fencing and immutable unique-rename evidence are
 #' complete.

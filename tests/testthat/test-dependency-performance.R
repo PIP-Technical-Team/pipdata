@@ -118,6 +118,11 @@ v22_authoritative_snapshot <- function(n) {
     pce = data.table::data.table(
       country_code = country, year = 2018L,
       reporting_level = "national", pce = 5
+    ),
+    # Survey means of grouped data; these surveys are not GROUP.
+    gdm = data.table::data.table(
+      country_code = country, year = 2018L, reporting_level = "national",
+      welfare_type = "income", survey_mean_lcu = 6
     )
   )
   master <- data.table::data.table(

@@ -65,6 +65,11 @@ c4_pipeline_aux <- function() {
       year = c(2018L, 2019L, 2018L),
       reporting_level = "national",
       pce = c(5.1, 5.2, 5.3)
+    ),
+    # Survey means of grouped data; none of these surveys is GROUP.
+    gdm = data.table::data.table(
+      country_code = "CHN", year = 2016L, reporting_level = "rural",
+      welfare_type = "consumption", survey_mean_lcu = 844.148
     )
   )
 }

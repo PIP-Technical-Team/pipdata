@@ -2160,14 +2160,6 @@ test_that("a clean-only run formats a survey with no price values, first run and
       cpi_domain_var = "urban", ppp_domain_var = "urban"
     )))
   })
-  # A clean-only run reads gdm, the survey means of grouped data.
-  c4_pipeline_external_output(
-    fixture, "aux", "gdm",
-    data.table::data.table(
-      country_code = "CHN", year = 2016L, reporting_level = "rural",
-      welfare_type = "consumption", survey_mean_lcu = 844.148
-    )
-  )
   inv <- data.table::rbindlist(list(
     fixture$inv,
     fixture$inv[1L][, `:=`(

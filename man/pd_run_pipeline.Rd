@@ -14,7 +14,8 @@ pd_run_pipeline(
   checkpoint_size = 25L,
   checkpoint_seconds = Inf,
   recipes = NULL,
-  countries = NULL
+  countries = NULL,
+  clean_only = FALSE
 )
 }
 \arguments{
@@ -60,6 +61,12 @@ optional. See the M2 section below. \code{NULL} preserves the legacy route.}
 of three-letter country codes. With codes, only the validated surveys of
 those countries are processed. The surveys of every other country keep
 their stored files and their inventory rows unchanged.}
+
+\item{clean_only}{Logical scalar. \code{TRUE} runs the clean stage only: each
+survey is formatted, checked and saved, and the run stops. Planning reads
+PFW and \code{gdm} (the survey mean of grouped data) only, so a survey with no
+CPI, PPP or PCE value is still formatted. The metadata and deflate stages
+are not run and their results are \code{NULL}.}
 }
 \value{
 A visible \code{pipdata_pipeline_result}. This differs intentionally from
@@ -107,7 +114,8 @@ later call resumes by authoritative replan from Stamp and the last valid
 manifest, without a persisted run cursor or an exactly-once guarantee.
 
 The legacy route always uses the canonical auxiliary measures \code{pfw}, \code{cpi},
-\code{ppp}, \code{pop}, \code{gdp}, and \code{pce}. Production activation remains blocked until
+\code{ppp}, \code{pop}, \code{gdp}, \code{pce} and \code{gdm}; a clean-only run uses \code{pfw} and \code{gdm}.
+Production activation remains blocked until
 signed target Windows/SMB fencing and immutable unique-rename evidence are
 complete.
 
