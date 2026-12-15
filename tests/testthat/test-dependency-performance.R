@@ -181,15 +181,21 @@ test_that("V22 public cores keep full refreshes at stage boundaries", {
     context <- list(
       schema_version = 1L, release = "20260831", identity = "TEST",
       roots = as.list(stats::setNames(
-        paste0("root/", c("pip", "pip_meta", "pip_deflated", "pip_master", "pip_inv")),
-        c("pip", "pip_meta", "pip_deflated", "pip_master", "pip_inv")
+        paste0("root/", c(
+          "pip_pc", "pip_tm", "pip_meta", "pip_deflated", "pip_master",
+          "pip_inv"
+        )),
+        c(
+          "pip_pc", "pip_tm", "pip_meta", "pip_deflated", "pip_master",
+          "pip_inv"
+        )
       )),
       namespace = paste0("v22-", n)
     )
     context$scope_id <- pd_context_hash(context)
     absent_manifest <- structure(list(), class = "pipdata_manifest_absent")
-    catalog_calls <- stats::setNames(integer(5L), c(
-      "aux", "pip", "pip_meta", "pip_deflated", "pip_inv"
+    catalog_calls <- stats::setNames(integer(6L), c(
+      "aux", "pip_pc", "pip_tm", "pip_meta", "pip_deflated", "pip_inv"
     ))
     household_reads <- 0L
     projection_calls <- 0L
@@ -440,7 +446,10 @@ test_that("V22 public cores keep full refreshes at stage boundaries", {
   expect_identical(small$plan_builds, 3L)
   expect_identical(large$plan_builds, 3L)
   expect_identical(small$catalog_calls, large$catalog_calls)
-  expect_lte(sum(large$catalog_calls), 13L)
+  # One aux catalog read, then one read of each output store per snapshot:
+  # five stores (pip_pc, pip_tm, pip_meta, pip_deflated, pip_inv) times three
+  # snapshots. Before the two clean stores it was 1 + 4 * 3 = 13.
+  expect_lte(sum(large$catalog_calls), 1L + 5L * 3L)
   expect_identical(small$household_reads, 0L)
   expect_identical(large$household_reads, 0L)
   small_operations <- small$projection_calls + small$join_calls

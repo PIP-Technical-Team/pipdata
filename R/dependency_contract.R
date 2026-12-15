@@ -296,10 +296,15 @@ pd_dependency_context <- function(release = getOption("pipfun.working_release"),
                  class = "pipdata_dependency_context_error")
   }
   aliases <- data.table::as.data.table(stamp::st_alias_list())
-  wanted <- c("pip", "pip_meta", "pip_deflated", "pip_master", "pip_inv")
+  wanted <- c(
+    .PD_CLEAN_STORES, "pip_meta", "pip_deflated", "pip_master", "pip_inv"
+  )
   roots <- stats::setNames(rep(NA_character_, length(wanted)), wanted)
   if (nrow(aliases)) roots[intersect(wanted, aliases$alias)] <- aliases[match(intersect(wanted, aliases$alias), alias), root]
-  fallback <- fs::path(main_dir, "pip_repository", wanted)
+  # An alias not registered yet gets the folder it will be registered at.
+  folders <- stats::setNames(wanted, wanted)
+  folders[names(.PD_CLEAN_STORE_FOLDERS)] <- .PD_CLEAN_STORE_FOLDERS
+  fallback <- fs::path(main_dir, "pip_repository", folders)
   roots[is.na(roots)] <- fallback[is.na(roots)]
   if (any(!nzchar(roots))) {
     rlang::abort("Repository roots are ambiguous.", class = "pipdata_dependency_context_error")

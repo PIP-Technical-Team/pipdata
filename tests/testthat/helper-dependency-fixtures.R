@@ -140,7 +140,8 @@ c4_pipeline_fixture <- function(alias_suffix = NULL, root = NULL) {
     suffix <- alias_suffix
   }
   standard <- c(
-    "aux", "pip", "pip_meta", "pip_deflated", "pip_master", "pip_inv"
+    "aux", .PD_CLEAN_STORES, "pip_meta", "pip_deflated", "pip_master",
+    "pip_inv"
   )
   fixture$aliases <- stats::setNames(
     paste0("c4_", standard, "_", suffix), standard
@@ -158,8 +159,8 @@ c4_pipeline_fixture <- function(alias_suffix = NULL, root = NULL) {
   )
   fixture$context <- c4_pipeline_context(roots[setdiff(standard, "aux")])
   fixture$fingerprints <- c4_pipeline_fingerprints()
-  fixture$hidden <- stats::setNames(rep(list(character()), 3L), c(
-    "pip", "pip_meta", "pip_deflated"
+  fixture$hidden <- stats::setNames(rep(list(character()), 4L), c(
+    .PD_CLEAN_STORES, "pip_meta", "pip_deflated"
   ))
   fixture$catalog_permuted <- FALSE
 
@@ -215,7 +216,7 @@ c4_pipeline_fixture <- function(alias_suffix = NULL, root = NULL) {
       value = i,
       source = "baseline-clean"
     )
-    clean_receipt <- write_receipt(clean, pip_id, "pip")
+    clean_receipt <- write_receipt(clean, pip_id, pd_clean_store(pip_id))
     metadata <- list(
       pip_id = pip_id,
       source = "baseline-metadata",
@@ -252,12 +253,13 @@ c4_pipeline_fixture <- function(alias_suffix = NULL, root = NULL) {
     alias = fixture$aliases[["aux"]]
   ))
   aux_catalog[, measure := tolower(fs::path_ext_remove(fs::path_file(path)))]
-  catalogs <- lapply(c("pip", "pip_meta", "pip_deflated", "pip_inv"), function(alias) {
+  catalog_aliases <- c(.PD_CLEAN_STORES, "pip_meta", "pip_deflated", "pip_inv")
+  catalogs <- lapply(catalog_aliases, function(alias) {
     data.table::as.data.table(stamp::st_catalog_query(
       alias = fixture$aliases[[alias]]
     ))
   })
-  names(catalogs) <- c("pip", "pip_meta", "pip_deflated", "pip_inv")
+  names(catalogs) <- catalog_aliases
   snapshot <- pd_build_dependency_snapshot(
     fixture$inv,
     fixture$master,
@@ -388,8 +390,9 @@ c4_pipeline_run <- function(
   real_refresh_execution_facts <- pd_refresh_execution_facts
   counters <- new.env(parent = emptyenv())
   counters$workers <- stats::setNames(rep(list(character()), 3L), .PD_STAGES)
-  counters$writes <- stats::setNames(integer(6L), c(
-    "aux", "pip", "pip_meta", "pip_deflated", "pip_master", "pip_inv"
+  counters$writes <- stats::setNames(integer(7L), c(
+    "aux", .PD_CLEAN_STORES, "pip_meta", "pip_deflated", "pip_master",
+    "pip_inv"
   ))
   counters$household_reads <- 0L
   counters$receipts <- list()
@@ -486,7 +489,7 @@ c4_pipeline_run <- function(
     result
   }
   pip_read <- function(id, alias, version = NULL, verbose = FALSE, ...) {
-    if (identical(alias, "pip")) {
+    if (alias %in% .PD_CLEAN_STORES) {
       counters$household_reads <- counters$household_reads + 1L
     }
     real_pip_read(
@@ -527,7 +530,7 @@ c4_pipeline_run <- function(
           )
         )
         receipt <- pd_save_receipt(
-          object, pip_id, "pip", verbose, execution$lease
+          object, pip_id, pd_clean_store(pip_id), verbose, execution$lease
         )
         counters$receipts[[paste("clean", pip_id, sep = ":")]] <- receipt
         receipt$error <- NULL

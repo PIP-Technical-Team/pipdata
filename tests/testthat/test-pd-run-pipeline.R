@@ -147,7 +147,9 @@ pipeline_test_inventory <- function(
 }
 
 pipeline_test_context <- function() {
-  aliases <- c("pip", "pip_meta", "pip_deflated", "pip_master", "pip_inv")
+  aliases <- c(
+    "pip_pc", "pip_tm", "pip_meta", "pip_deflated", "pip_master", "pip_inv"
+  )
   context <- list(
     schema_version = 1L,
     release = "20260831",
@@ -1651,8 +1653,8 @@ test_that("V12 Colombia 2018 CPI invalidation is exact through the executor", {
   ]))
   expect_identical(run$counters$household_reads, 0L)
   expect_identical(
-    run$counters$writes[c("pip", "pip_meta", "pip_deflated")],
-    c(pip = 0L, pip_meta = 2L, pip_deflated = 2L)
+    run$counters$writes[c(.PD_CLEAN_STORES, "pip_meta", "pip_deflated")],
+    c(pip_pc = 0L, pip_tm = 0L, pip_meta = 2L, pip_deflated = 2L)
   )
   expect_identical(
     run$counters$writes[c("pip_inv", "pip_master")],
@@ -2196,4 +2198,68 @@ test_that("a clean-only run formats a survey with no price values, first run and
   expect_identical(second$counters$workers$clean, character())
   expect_setequal(second_units$status, "cached")
   expect_true(new_survey %in% second_units$survey_id)
+})
+
+test_that("each cleaned file is saved in the store of its purpose", {
+  # ALL feeds Table Maker; every other module feeds the poverty calculator.
+  expect_identical(
+    pd_clean_store(c(
+      "COL_2018_GEIH_INC_ALL", "COL_2018_GEIH_INC_GPWG",
+      "CHN_2016_CHNS_CON_GROUP", "JPN_2008_NSFIE_INC_BIN",
+      "BGD_1983_HIES_CON_HIST"
+    )),
+    c("pip_tm", "pip_pc", "pip_pc", "pip_pc", "pip_pc")
+  )
+
+  fixture <- c4_pipeline_fixture()
+  new_survey <- "BRB_2016_BSLC_V01_M_V01_A_GMD_GPWG"
+  c4_pipeline_change_aux(fixture, "pfw", function(pfw) {
+    data.table::rbindlist(list(pfw, data.table::data.table(
+      country_code = "BRB", surveyid_year = 2016L, survey_acronym = "BSLC",
+      welfare_type = "consumption", inpovcal = 1L, cpi_domain = 1L,
+      ppp_domain = 1L, gdp_domain = 1L, pce_domain = 1L, pop_domain = 1L,
+      cpi_domain_var = "urban", ppp_domain_var = "urban"
+    )))
+  })
+  inv <- data.table::rbindlist(list(
+    fixture$inv,
+    fixture$inv[1L][, `:=`(
+      survey_id = new_survey,
+      latest_version_id = "dlw-2016-v1",
+      content_hash = "dlw-BRB-2016-h1",
+      file_path = paste0(new_survey, ".qs2"),
+      country_code = "BRB",
+      surveyid_year = 2016L,
+      survey_acronym = "BSLC",
+      module = "GPWG",
+      tool = "PC"
+    )]
+  ))
+
+  run <- c4_pipeline_run(fixture, inv = inv, clean_only = TRUE)
+
+  store_ids <- function(alias) {
+    rows <- data.table::as.data.table(stamp::st_catalog_query(
+      alias = fixture$aliases[[alias]]
+    ))
+    toupper(fs::path_ext_remove(fs::path_file(rows$path)))
+  }
+  new_pip_id <- fixture$master[survey_id == new_survey, pip_id]
+  old_pip_ids <- fixture$master[survey_id != new_survey, pip_id]
+  expect_length(new_pip_id, 1L)
+  expect_match(new_pip_id, "_GPWG$")
+  expect_identical(run$counters$writes[["pip_pc"]], 1L)
+  expect_identical(run$counters$writes[["pip_tm"]], 0L)
+  expect_identical(store_ids("pip_pc"), toupper(new_pip_id))
+  expect_setequal(store_ids("pip_tm"), toupper(old_pip_ids))
+
+  # The shared survey list finds the new file in the poverty calculator
+  # store, with the version saved there.
+  saved <- data.table::as.data.table(stamp::st_catalog_query(
+    alias = fixture$aliases[["pip_pc"]]
+  ))
+  expect_identical(
+    fixture$master[pip_id == new_pip_id, version_id_data],
+    saved$version_id
+  )
 })

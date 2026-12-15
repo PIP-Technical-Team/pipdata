@@ -538,9 +538,13 @@ test_that("standalone process adapter actively validates its metadata subset", {
     identity = "TEST",
     roots = as.list(stats::setNames(
       paste0("root/", c(
-        "pip", "pip_meta", "pip_deflated", "pip_master", "pip_inv"
+        "pip_pc", "pip_tm", "pip_meta", "pip_deflated", "pip_master",
+        "pip_inv"
       )),
-      c("pip", "pip_meta", "pip_deflated", "pip_master", "pip_inv")
+      c(
+        "pip_pc", "pip_tm", "pip_meta", "pip_deflated", "pip_master",
+        "pip_inv"
+      )
     )),
     namespace = "legacy-subset-test"
   )

@@ -254,8 +254,10 @@ pd_execute_clean <- function(action, inv_row, execution, recode_spec,
     receipts <- lapply(expected, function(pip_id) {
       source_name <- names(clean)[match(pip_id, toupper(names(clean)))]
       pd_assert_execution_fence(execution)
-      receipt <- pd_save_receipt(clean[[source_name]], pip_id, "pip", verbose,
-                                 execution$lease)
+      receipt <- pd_save_receipt(
+        clean[[source_name]], pip_id, pd_clean_store(pip_id), verbose,
+        execution$lease
+      )
       c(list(stage = "clean", survey_id = survey_id, pip_id = pip_id,
              input_hash = action$input_hash[[1L]],
              code_hash = action$code_hash[[1L]]), receipt)

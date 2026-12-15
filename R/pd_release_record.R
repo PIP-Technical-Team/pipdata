@@ -95,7 +95,7 @@ pd_release_record <- function(
     files[, .(
       pip_id,
       kind = "data",
-      alias = "pip",
+      alias = pd_clean_store(pip_id),
       version_id = version_id_data,
       content_hash = content_hash_data
     )],

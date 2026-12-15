@@ -65,7 +65,7 @@ pd_reconstruct_metadata_base <- function(action, snapshot, pip_id) {
   clean <- pipload::pip_read(
     pip_id,
     version = action$data_version_id[[1L]],
-    alias = "pip",
+    alias = pd_clean_store(pip_id),
     verbose = FALSE
   )
   if (!identical(stamp::st_hash_obj(clean), action$data_hash[[1L]])) {

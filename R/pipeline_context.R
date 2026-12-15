@@ -108,8 +108,9 @@ validate_pipeline_context <- function(x, portable = FALSE) {
 
 pd_pipeline_storage <- function(dependency_context) {
   aliases <- c(
-    pip = "pip", pip_meta = "pip_meta", pip_deflated = "pip_deflated",
-    pip_master = "pip_master", pip_inv = "pip_inv"
+    pip_pc = "pip_pc", pip_tm = "pip_tm", pip_meta = "pip_meta",
+    pip_deflated = "pip_deflated", pip_master = "pip_master",
+    pip_inv = "pip_inv"
   )
   roots <- vapply(dependency_context$roots[names(aliases)], identity, character(1L))
   list(aliases = aliases, roots = enc2utf8(roots), log_name = "pipdata_log")
@@ -145,13 +146,15 @@ print.pipeline_context <- function(x, ...) {
 
 
 # Register the stores that pipfun::setup_working_release() does not: the
-# price-adjusted surveys, the survey means and the logs. They sit in the
-# pipeline folder and are shared by all releases.
+# cleaned surveys by purpose (pip_pc for the poverty calculator, pip_tm for
+# Table Maker), the price-adjusted surveys, the survey means and the logs.
+# They sit in the pipeline folder and are shared by all releases.
 .pd_register_pipeline_stores <- function(
   main_dir = getOption("pipfun.main_dir"),
   only_missing = FALSE
 ) {
   stores <- c(
+    .PD_CLEAN_STORE_FOLDERS,
     pip_deflated = "pip_deflated",
     pip_means    = "pip_means",
     piplog       = "pip_logs"

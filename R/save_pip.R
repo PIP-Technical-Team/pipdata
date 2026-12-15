@@ -88,6 +88,24 @@ save_pip_data <- function(
   return(versions)
 }
 
+# Stores of the cleaned survey files, by purpose. ALL files feed Table Maker
+# (store pip_tm); GPWG, HIST, BIN and GROUP files feed the poverty calculator
+# (store pip_pc). The rule is the tool label's (inv_dlw_load(): ALL is "TB",
+# every other module "PC").
+.PD_CLEAN_STORES <- c("pip_pc", "pip_tm")
+
+# Folders of the two clean stores, under pip_repository.
+.PD_CLEAN_STORE_FOLDERS <- c(
+  pip_pc = "pc_data/surveys",
+  pip_tm = "tm_data/surveys"
+)
+
+# Store of a cleaned file, from its PIP ID (COUNTRY_YEAR_ACRONYM_WELFARE_MODULE).
+pd_clean_store <- function(pip_id) {
+  module <- toupper(sub("^.*_", "", as.character(pip_id)))
+  return(data.table::fifelse(module == "ALL", "pip_tm", "pip_pc"))
+}
+
 pd_save_receipt <- function(x, id, alias, verbose = FALSE, lease = NULL) {
   if (!is.null(lease)) pd_lease_assert(lease)
   attempted_hash <- stamp::st_hash_obj(x)

@@ -2,7 +2,7 @@
 #'
 #' Delta/update assembler replacing `update_pip_inventory()`. Reads version
 #' facts for **current-run surveys only** from stamp's persisted catalogs
-#' (`"pip"` and `"pip_meta"` aliases), upserts them into the prior master
+#' (`"pip_pc"`, `"pip_tm"` and `"pip_meta"` aliases), upserts them into the prior master
 #' inventory, and saves the result. Old surveys not reprocessed this run are
 #' retained unchanged from the prior master.
 #'
@@ -38,7 +38,7 @@
 #'
 #' **Column provenance**:
 #' - `version_id_data`, `content_hash_data`, `size_bytes_data`,
-#'   `created_at_data`, `path_data` â€” from the `"pip"` catalog.
+#'   `created_at_data`, `path_data` â€” from the `"pip_pc"` and `"pip_tm"` catalogs.
 #' - `version_id_metadata`, `content_hash_metadata`, `size_bytes_metadata`,
 #'   `created_at_metadata`, `path_metadata` â€” from the `"pip_meta"` catalog.
 #' - `pipeline_version_dlw`, `latest_version_id_dlw`, `content_hash_dlw`,
@@ -151,7 +151,14 @@ build_pip_inventory <- function(
   #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   target_ids <- unique(pip_id_map$pip_id)
 
-  cat_data    <- stamp::st_catalog_query(alias = "pip")
+  # Cleaned files sit in two stores, by purpose.
+  cat_data <- data.table::rbindlist(
+    lapply(.PD_CLEAN_STORES, function(alias) {
+      data.table::as.data.table(stamp::st_catalog_query(alias = alias))
+    }),
+    use.names = TRUE,
+    fill = TRUE
+  )
   cat_meta    <- stamp::st_catalog_query(alias = "pip_meta")
   cat_inv     <- stamp::st_catalog_query(alias = "pip_inv")
   recode_rows <- cat_inv[grepl("recode_spec", cat_inv$path, fixed = TRUE), ]

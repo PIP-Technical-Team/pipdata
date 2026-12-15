@@ -18,7 +18,7 @@
             ".validate_clean_survey", ".assert_clean_eligible_inv_row"),
   metadata = c(
     "pd_aux_attr", "pd_metadata_refresh", "pd_normalize_metadata_keys",
-    "pd_validate_metadata_base"
+    "pd_validate_metadata_base", "pd_clean_store"
   ),
   deflate = c("pd_deflation_exact", "pd_deflation_exact_strict", "pd_deflation", "adjust_population",
               ".load_deflation_aux", "deflation", "deflation.pipmd",
@@ -27,7 +27,8 @@
               "finalize_deflation_output", "add_aux", "welfare_lcu",
                "deflate_wlf", "char_to_fct", "ppp_to_wide", "add_cpi",
                "add_ppp", "cpi_ppp_years", "data_level_column", "log_failure", "pd_env_set",
-              "pd_env_rm", "piperr", "add_log", "find_condition")
+              "pd_env_rm", "piperr", "add_log", "find_condition",
+              "pd_clean_store")
 )
 
 .PD_FINGERPRINT_CONSTANTS <- list(clean = ".DOMAIN_COLS")

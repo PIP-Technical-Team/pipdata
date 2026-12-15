@@ -81,7 +81,51 @@ test_that("metadata restart reconstructs from exact cleaned artifact", {
   )
   snapshot <- list(aux = list(objects = list()))
   result <- pd_execute_metadata(action, snapshot, list(lease = NULL))
-  expect_identical(loaded, list(pip_id = "P1", version = "d2", alias = "pip"))
+  expect_identical(loaded, list(pip_id = "P1", version = "d2", alias = "pip_pc"))
+  expect_true(result$success)
+  expect_identical(result$data_version_id, "d2")
+  expect_identical(result$data_hash, "dh2")
+})
+
+test_that("metadata of an ALL file reads its cleaned data from pip_tm", {
+  action <- data.table::data.table(
+    pip_id = "COL_2018_GEIH_INC_ALL", data_version_id = "d2", data_hash = "dh2",
+    input_hash = "ih", code_hash = "ch", reconstruct_base_metadata = TRUE
+  )
+  action[, aux_projection := list(list(list(
+    cpi = stats::setNames(2, "2017_national")
+  )))]
+  loaded <- list()
+  testthat::local_mocked_bindings(
+    pip_read = function(pip_id, version, alias, verbose) {
+      loaded <<- list(pip_id = pip_id, version = version, alias = alias)
+      structure(data.table::data.table(welfare = 1), base = "fresh")
+    },
+    .package = "pipload"
+  )
+  testthat::local_mocked_bindings(
+    st_hash_obj = function(x) "dh2",
+    .package = "stamp"
+  )
+  testthat::local_mocked_bindings(
+    pd_aux_attr = function(clean_data, aux_list) {
+      list(COL_2018_GEIH_INC_ALL = list(
+        base = attr(clean_data$COL_2018_GEIH_INC_ALL, "base"),
+        cpi = stats::setNames(1, "2017_national"),
+        ppp = stats::setNames(2, "ppp_2017_v01_v01_national"),
+        pop = stats::setNames(3, "2020_national")
+      ))
+    },
+    pd_assert_execution_fence = function(execution) invisible(execution),
+    pd_save_receipt = function(...) list(success = TRUE),
+    .package = "pipdata"
+  )
+  snapshot <- list(aux = list(objects = list()))
+  result <- pd_execute_metadata(action, snapshot, list(lease = NULL))
+  expect_identical(
+    loaded,
+    list(pip_id = "COL_2018_GEIH_INC_ALL", version = "d2", alias = "pip_tm")
+  )
   expect_true(result$success)
   expect_identical(result$data_version_id, "d2")
   expect_identical(result$data_hash, "dh2")
@@ -98,7 +142,7 @@ test_that("legacy canonical migration reconstructs exact clean and frozen aux", 
     cpi = stats::setNames(2, "2017_national")
   ))]
   clean_receipt <- list(
-    alias = "pip", artifact = "P1", path = "p1.qs2",
+    alias = "pip_pc", artifact = "P1", path = "p1.qs2",
     version_id = "clean-v2", content_hash = "clean-h2"
   )
   execution <- list(
@@ -179,7 +223,7 @@ test_that("legacy canonical migration reconstructs exact clean and frozen aux", 
   )
 
   expect_identical(loaded, list(
-    pip_id = "P1", version = "clean-v2", alias = "pip"
+    pip_id = "P1", version = "clean-v2", alias = "pip_pc"
   ))
   expect_identical(frozen, "aux-v1")
   expect_identical(saved$source, "clean-v2")
@@ -253,7 +297,7 @@ test_that("invalid pinned metadata schema reconstructs from exact clean data", {
   )
 
   expect_true(result$success)
-  expect_identical(loaded_aliases, c("pip_meta", "pip"))
+  expect_identical(loaded_aliases, c("pip_meta", "pip_pc"))
 })
 
 test_that("metadata base schema requires all deflation vectors", {
@@ -336,7 +380,7 @@ test_that("prepared metadata core lets unknown worker conditions escape", {
   )
   manifest <- list(records = data.table::data.table(
     stage = "clean", entity_id = "S1", output_receipts = list(list(list(
-      alias = "pip", artifact = "P1", path = "p.qs2",
+      alias = "pip_pc", artifact = "P1", path = "p.qs2",
       version_id = "d1", content_hash = "dh1"
     )))
   ))
@@ -371,7 +415,7 @@ test_that("recoverable metadata failure is durable and remains aggregateable", {
   )
   manifest <- list(records = data.table::data.table(
     stage = "clean", entity_id = "S1", output_receipts = list(list(list(
-      alias = "pip", artifact = "P1", path = "p.qs2",
+      alias = "pip_pc", artifact = "P1", path = "p.qs2",
       version_id = "d1", content_hash = "dh1"
     )))
   ))
@@ -437,11 +481,11 @@ test_that("V7 V9 metadata refresh blocks one chain and commits its sibling", {
     entity_id = c("S1", "S2"),
     output_receipts = list(
       list(list(
-        alias = "pip", artifact = "P1", path = "p1.qs2",
+        alias = "pip_pc", artifact = "P1", path = "p1.qs2",
         version_id = "d1", content_hash = "dh1"
       )),
       list(list(
-        alias = "pip", artifact = "P2", path = "p2.qs2",
+        alias = "pip_pc", artifact = "P2", path = "p2.qs2",
         version_id = "d2", content_hash = "dh2"
       ))
     )
@@ -525,7 +569,7 @@ test_that("metadata that could not be saved fails that survey only", {
   )
   manifest <- list(records = data.table::data.table(
     stage = "clean", entity_id = "S1", output_receipts = list(list(list(
-      alias = "pip", artifact = "P1", path = "p.qs2",
+      alias = "pip_pc", artifact = "P1", path = "p.qs2",
       version_id = "d1", content_hash = "dh1"
     )))
   ))

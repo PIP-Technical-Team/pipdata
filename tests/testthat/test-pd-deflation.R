@@ -686,7 +686,7 @@ test_that("pd_deflation Mode B: loads single survey via pip_id", {
   testthat::local_mocked_bindings(
     load_pip_master_inventory = function(...) fake_inv,
     pip_read = function(id, alias, version = NULL, ...) {
-      if (identical(alias, "pip")) {
+      if (identical(alias, "pip_pc")) {
         dt
       } else if (
         identical(alias, "pip_meta") && identical(version, "ver_abc123")

@@ -325,7 +325,7 @@ pd_build_dependency_snapshot <- function(
     aux <- pd_freeze_aux_snapshot(measures, verbose)
   }
   if (is.null(catalogs)) {
-    aliases <- c("pip", "pip_meta", "pip_deflated", "pip_inv")
+    aliases <- c(.PD_CLEAN_STORES, "pip_meta", "pip_deflated", "pip_inv")
     catalogs <- lapply(aliases, function(alias) {
       data.table::as.data.table(stamp::st_catalog_query(alias = alias))
     })
@@ -722,9 +722,10 @@ pd_snapshot_current <- function(snapshot) {
     state <- pd_entity_input_state(snapshot, row, "clean", "pfw")
     expected <- state$expected_pip_ids
     receipts <- data.table::rbindlist(lapply(expected, function(id) {
-      receipt <- pd_catalog_receipt(snapshot$catalogs$pip, id)
+      store <- pd_clean_store(id)
+      receipt <- pd_catalog_receipt(snapshot$catalogs[[store]], id)
       data.table::data.table(
-        pip_id = id, alias = "pip", artifact = id, path = receipt$path,
+        pip_id = id, alias = store, artifact = id, path = receipt$path,
         version_id = receipt$version_id, content_hash = receipt$content_hash,
         success = !anyNA(unlist(receipt)) &&
           all(nzchar(unlist(receipt)))

@@ -3,8 +3,8 @@
 local_record_stores <- function(env = parent.frame()) {
   registry <- getFromNamespace(".stamp_aliases", "stamp")
   aliases <- c(
-    "aux", "pip", "pip_meta", "pip_deflated", "pip_means", "pip_inv",
-    "piplog"
+    "aux", "pip_pc", "pip_tm", "pip_meta", "pip_deflated", "pip_means",
+    "pip_inv", "piplog"
   )
   previous <- mget(aliases, envir = registry, ifnotfound = list(NULL))
   withr::defer(
@@ -98,7 +98,7 @@ write_processed <- function(pip_id, welfare, weight) {
   data <- write_one(
     data.table::data.table(welfare = welfare, weight = weight),
     pip_id,
-    "pip"
+    pd_clean_store(pip_id)
   )
   metadata <- write_one(
     data.table::data.table(pip_id = pip_id),

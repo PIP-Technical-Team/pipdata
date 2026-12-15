@@ -1,8 +1,11 @@
-# Temporary stores for the price-adjusted files, the means and the logs.
+# Temporary stores for the price-adjusted files, the means and the logs,
+# and the two clean stores pd_survey_means() registers when they are missing.
 # The stores that were registered before the test are put back after it.
 local_mean_stores <- function(env = parent.frame()) {
   registry <- getFromNamespace(".stamp_aliases", "stamp")
-  aliases <- c("pip_deflated", "pip_means", "piplog")
+  aliases <- c(
+    "pip_pc", "pip_tm", "pip_deflated", "pip_means", "piplog"
+  )
   previous <- mget(aliases, envir = registry, ifnotfound = list(NULL))
   withr::defer(
     {

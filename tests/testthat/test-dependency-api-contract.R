@@ -163,15 +163,18 @@ test_that("V14 return aliases and sentinels remain compatible", {
     .PD_PIPELINE_MEASURES,
     c("pfw", "cpi", "ppp", "pop", "gdp", "pce", "gdm")
   )
-  aliases <- c("pip", "pip_meta", "pip_deflated", "pip_master", "pip_inv")
+  aliases <- c(
+    "pip_pc", "pip_tm", "pip_meta", "pip_deflated", "pip_master", "pip_inv"
+  )
   context <- list(
     roots = as.list(stats::setNames(file.path("root", aliases), aliases))
   )
   expect_identical(
     pd_pipeline_storage(context)$aliases,
     c(
-      pip = "pip", pip_meta = "pip_meta", pip_deflated = "pip_deflated",
-      pip_master = "pip_master", pip_inv = "pip_inv"
+      pip_pc = "pip_pc", pip_tm = "pip_tm", pip_meta = "pip_meta",
+      pip_deflated = "pip_deflated", pip_master = "pip_master",
+      pip_inv = "pip_inv"
     )
   )
 })

@@ -37,7 +37,7 @@ include \code{reporting_level} — enrich after load via
 \description{
 Delta/update assembler replacing \code{update_pip_inventory()}. Reads version
 facts for \strong{current-run surveys only} from stamp's persisted catalogs
-(\code{"pip"} and \code{"pip_meta"} aliases), upserts them into the prior master
+(\code{"pip_pc"}, \code{"pip_tm"} and \code{"pip_meta"} aliases), upserts them into the prior master
 inventory, and saves the result. Old surveys not reprocessed this run are
 retained unchanged from the prior master.
 }
@@ -63,7 +63,7 @@ surveys are retained from the prior master. One row per \code{pip_id}, always.
 \strong{Column provenance}:
 \itemize{
 \item \code{version_id_data}, \code{content_hash_data}, \code{size_bytes_data},
-\code{created_at_data}, \code{path_data} â€” from the \code{"pip"} catalog.
+\code{created_at_data}, \code{path_data} â€” from the \code{"pip_pc"} and \code{"pip_tm"} catalogs.
 \item \code{version_id_metadata}, \code{content_hash_metadata}, \code{size_bytes_metadata},
 \code{created_at_metadata}, \code{path_metadata} â€” from the \code{"pip_meta"} catalog.
 \item \code{pipeline_version_dlw}, \code{latest_version_id_dlw}, \code{content_hash_dlw},

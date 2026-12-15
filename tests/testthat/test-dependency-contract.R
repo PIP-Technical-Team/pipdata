@@ -18,6 +18,9 @@ test_that("scope includes release identity roots and namespace", {
   b <- pd_dependency_context("r2", "TEST", "C:/repo", "a")
   c <- pd_dependency_context("r1", "PROD", "C:/repo", "a")
   expect_length(unique(c(a$scope_id, b$scope_id, c$scope_id)), 3L)
+  # Stores not registered yet get the folders they will be registered at.
+  expect_match(a$roots$pip_pc, "pip_repository/pc_data/surveys$")
+  expect_match(a$roots$pip_tm, "pip_repository/tm_data/surveys$")
 })
 
 test_that("context takes the release from pipfun when no option is set", {
@@ -80,7 +83,9 @@ test_that("pipeline stores are registered, and only the missing ones on request"
       registered <<- c(registered, stats::setNames(as.character(root), alias))
       invisible(NULL)
     },
-    st_alias_list = function() data.frame(alias = c("pip", "piplog")),
+    st_alias_list = function() {
+      data.frame(alias = c("pip", "pip_tm", "piplog"))
+    },
     .package = "stamp"
   )
 
@@ -88,6 +93,8 @@ test_that("pipeline stores are registered, and only the missing ones on request"
   expect_identical(
     registered,
     c(
+      pip_pc       = "C:/repo/pip_repository/pc_data/surveys",
+      pip_tm       = "C:/repo/pip_repository/tm_data/surveys",
       pip_deflated = "C:/repo/pip_repository/pip_deflated",
       pip_means    = "C:/repo/pip_repository/pip_means",
       piplog       = "C:/repo/pip_repository/pip_logs"
@@ -99,6 +106,7 @@ test_that("pipeline stores are registered, and only the missing ones on request"
   expect_identical(
     registered,
     c(
+      pip_pc       = "C:/repo/pip_repository/pc_data/surveys",
       pip_deflated = "C:/repo/pip_repository/pip_deflated",
       pip_means    = "C:/repo/pip_repository/pip_means"
     )

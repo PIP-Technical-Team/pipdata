@@ -325,8 +325,11 @@ test_that("build_pip_inventory warns and excludes pip_id missing from meta catal
 
   local_mocked_bindings(
     st_catalog_query = function(alias = NULL) {
-      if (identical(alias, "pip")) {
+      # ALL files sit in the Table Maker store; the other store is empty.
+      if (identical(alias, "pip_tm")) {
         make_catalog(c(both_pip_id, only_data_pid))
+      } else if (identical(alias, "pip_pc")) {
+        make_catalog()
       } else {
         make_catalog(both_pip_id)
       }
@@ -1098,7 +1101,14 @@ test_that("build_pip_inventory resolves tied catalog timestamps deterministicall
 
   local_mocked_bindings(
     st_catalog_query = function(alias = NULL) {
-      if (identical(alias, "pip")) cat_dup else make_catalog(pip_id)
+      # ALL files sit in the Table Maker store; the other store is empty.
+      if (identical(alias, "pip_tm")) {
+        cat_dup
+      } else if (identical(alias, "pip_pc")) {
+        cat_dup[0L]
+      } else {
+        make_catalog(pip_id)
+      }
     },
     st_latest = function(...) "vid_bol",
     .package = "stamp"
@@ -1233,4 +1243,57 @@ test_that("build_pip_inventory adds deflation columns to a legacy retained maste
   # Both retained and new rows are initialised to NA.
   expect_true(all(is.na(result$deflated)))
   expect_true(all(is.na(result$content_hash_deflated)))
+})
+# ---------------------------------------------------------------------------
+# Stores by purpose: the GPWG file is in pip_pc and the ALL file in pip_tm.
+# ---------------------------------------------------------------------------
+
+test_that("build_pip_inventory reads the cleaned files of both stores", {
+  pc_pip_id <- "ARG_2020_EPH_INC_GPWG"
+  tm_pip_id <- "ARG_2020_EPH_INC_ALL"
+  survey_id <- "ARG_2020_EPH"
+
+  inv_to_clean <- make_inv_to_clean(
+    survey_id,
+    country_codes = "ARG",
+    surveyid_years = 2020L,
+    survey_acronyms = "EPH"
+  )
+  pip_id_map <- make_pip_id_map(survey_id, list(c(pc_pip_id, tm_pip_id)))
+  store_catalog <- function(pip_id, store_version) {
+    catalog <- make_catalog(pip_id)
+    catalog[, version_id := store_version]
+    catalog
+  }
+
+  local_mocked_bindings(
+    st_catalog_query = function(alias = NULL) {
+      switch(
+        alias,
+        pip_pc = store_catalog(pc_pip_id, "vid_pc"),
+        pip_tm = store_catalog(tm_pip_id, "vid_tm"),
+        make_catalog(c(pc_pip_id, tm_pip_id))
+      )
+    },
+    st_latest = function(...) "vid_arg",
+    .package = "stamp"
+  )
+  local_mocked_bindings(
+    load_pip_master_inventory = function(...) NULL,
+    load_aux_data = function(measure, ...) make_pfw("ARG", 2020L, "EPH"),
+    pip_write = function(x, id, alias, pk = NULL, ...) list(version_id = "v1"),
+    .package = "pipload"
+  )
+  local_mocked_bindings(
+    log_add = null_log,
+    log_info = null_log,
+    log_error = null_log,
+    .package = "pipfun"
+  )
+
+  result <- build_pip_inventory(inv_to_clean, pip_id_map)
+
+  data.table::setorder(result, pip_id)
+  expect_identical(result$pip_id, c(tm_pip_id, pc_pip_id))
+  expect_identical(result$version_id_data, c("vid_tm", "vid_pc"))
 })

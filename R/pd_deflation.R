@@ -442,7 +442,7 @@ pd_deflation <- function(
         class = c("pd_deflation", "piperr")
       )
     }
-    dt <- pipload::pip_read(id = pip_id, alias = "pip", version = version, verbose = verbose)
+    dt <- pipload::pip_read(id = pip_id, alias = pd_clean_store(pip_id), version = version, verbose = verbose)
     # stamp round-trips strip the pip S3 class prefix — restore it.
     # Prefer assign_pipclass() (reads the `module` column); fall back to
     # inferring from the pip_id last segment when module was dropped on save.
@@ -519,7 +519,7 @@ pd_deflation_exact <- function(pip_id, data_version_id, metadata_version_id,
     cli::cli_abort("Exact data and metadata versions are required.",
                    class = c("pd_deflation_exact", "piperr"))
   }
-  dt <- pipload::pip_read(id = pip_id, alias = "pip",
+  dt <- pipload::pip_read(id = pip_id, alias = pd_clean_store(pip_id),
                           version = data_version_id, verbose = verbose)
   meta <- pipload::pip_read(id = pip_id, alias = "pip_meta",
                             version = metadata_version_id, verbose = verbose)
@@ -547,7 +547,7 @@ pd_deflation_exact_strict <- function(pip_id, data_version_id,
     cli::cli_abort("Exact data and metadata versions are required.",
                    class = c("pd_deflation_exact", "piperr"))
   }
-  dt <- pipload::pip_read(id = pip_id, alias = "pip",
+  dt <- pipload::pip_read(id = pip_id, alias = pd_clean_store(pip_id),
                           version = data_version_id, verbose = verbose)
   meta <- pipload::pip_read(id = pip_id, alias = "pip_meta",
                             version = metadata_version_id, verbose = verbose)
