@@ -322,6 +322,8 @@ add_dist_type.pipgd <- function(dt, cpfw) {
   }
 
   setattr(dt, "distribution_type", dist_type)
+  # PFW says whether this GROUP file is used (pd_synth_group_files()).
+  setattr(dt, "use_groupdata", cpfw$use_groupdata)
 
   #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   # Return   ---------

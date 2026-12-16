@@ -26,6 +26,7 @@ synth_test_group_table <- function(areas = "") {
     reporting_level = if (length(areas) > 1L) "2" else "1",
     distribution_type = "aggregate",
     gd_type = "T05",
+    use_groupdata = 1,
     ppp_data_level = "national",
     cpi_data_level = "national",
     pop_data_level = "national",
@@ -268,4 +269,57 @@ test_that("a wbpip fit error is recorded as a validation error", {
     class = "pipdata_clean_validation_error",
     regexp = "no Lorenz fit"
   )
+})
+
+test_that("PFW use_groupdata decides whether a GROUP survey is saved", {
+  survey_id <- "CHN_2016_CNIHS_V01_M_V01_A_GMD_GROUP"
+  # The clean step with its real PFW merge and cleaning; only the load, the
+  # other auxiliary metadata and the save are replaced.
+  testthat::local_mocked_bindings(
+    inv_dlw_load = function(...) {
+      example <- wbpip::grouped_data_ex2
+      raw <- data.table::data.table(
+        welfare = example$welfare, weight = example$weight, gd_type = "T02"
+      )
+      raw <- survey_id_to_attr(raw, survey_id)
+      data.table::setattr(raw, "class", c("pipgd", "data.table", "data.frame"))
+      raw
+    },
+    pd_aux_attr = function(clean, ...) lapply(clean, function(x) list()),
+    pd_assert_execution_fence = function(...) invisible(TRUE),
+    pd_save_receipt = function(x, id, ...) {
+      list(success = TRUE, version_id = "v1", error = NA_character_)
+    },
+    pd_log_clean_save = function(...) invisible(TRUE),
+    .package = "pipdata"
+  )
+  action <- data.table::data.table(
+    stage = "clean", entity_id = survey_id, survey_id = survey_id,
+    expected_pip_ids = list("CHN_2016_CNIHS_CON_GROUP"),
+    input_hash = "input", code_hash = "code"
+  )
+  inv_row <- data.table::data.table(
+    survey_id = survey_id, status = "valid", data_available = "Yes"
+  )
+  run_clean <- function(use_groupdata) {
+    pfw <- data.table::data.table(
+      country_code = "CHN", surveyid_year = 2016, survey_acronym = "CNIHS",
+      welfare_type = "consumption", inpovcal = 1, use_groupdata = use_groupdata,
+      cpi_domain = 1, ppp_domain = 1, gdp_domain = 1, pce_domain = 1,
+      pop_domain = 1
+    )
+    execution <- list(snapshot = list(aux = list(objects = list(
+      pfw = pfw, gdm = synth_test_gdm()
+    ))))
+    pd_execute_clean(action, inv_row, execution, recode_spec = NULL)
+  }
+
+  used <- run_clean(1)
+  expect_true(used$success)
+  expect_identical(used$receipts$pip_id, "CHN_2016_CNIHS_CON_GROUP")
+
+  unused <- run_clean(0)
+  expect_false(unused$success)
+  expect_identical(nrow(unused$receipts), 0L)
+  expect_match(unused$condition$message, "use_groupdata is not 1")
 })

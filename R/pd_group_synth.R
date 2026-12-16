@@ -35,7 +35,8 @@ pd_synth_abort <- function(message, pip_id) {
 #' @param gdm The auxiliary table `gdm`: survey means of grouped data, one row
 #'   per country, year, reporting level and welfare type.
 #' @return `clean`, with each `pipgd` table replaced by its synthetic data.
-#'   Other tables are returned unchanged.
+#'   Other tables are returned unchanged. A `pipgd` table whose PFW row does
+#'   not have `use_groupdata == 1` aborts, so the survey is not saved.
 #' @noRd
 pd_synth_group_files <- function(clean, gdm) {
   for (pip_id in names(clean)) {
@@ -47,6 +48,14 @@ pd_synth_group_files <- function(clean, gdm) {
 }
 
 pd_synth_group_file <- function(gd, gdm, pip_id) {
+  # PFW decides whether a GROUP file is used, as in production
+  # (pip_ingestion_pipeline R/from_gd_2_synth.R).
+  if (!isTRUE(attr(gd, "use_groupdata") == 1)) {
+    pd_synth_abort(
+      "PFW use_groupdata is not 1 for this survey: GROUP file not used.",
+      pip_id
+    )
+  }
   if (is.null(gdm)) {
     pd_synth_abort(
       "No gdm table is loaded: a GROUP file needs its survey mean.",
