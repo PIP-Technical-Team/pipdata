@@ -96,18 +96,67 @@ get_gd_type <- function(df) {
     # survey_id <- pd_env_get("log_survey_id")
     #
     cli::cli_abort(
-      message = "There is no gd_type variable",
+      message = "There is no gd_type in the survey file or in gdm",
       class = c("piperr", "gd_type_miss")
     )
   }
 
-  gd_type <- as.numeric(sub("T0", "", gd_type))
+  # gdm writes some types in lower case ("t05").
+  gd_type <- as.numeric(sub("T0", "", toupper(gd_type)))
 
   #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   # Return   ---------
   #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   return(gd_type)
 
+}
+
+#' Give GROUP files without a group data type the type in gdm
+#'
+#' The type comes from the survey file (`gd_type` variable, read by
+#' [inv_dlw_load()]). Many GROUP files do not have it. gdm has it for almost
+#' every survey: the extension of the PovcalNet source file (pipaux
+#' `R/aux_gdm.R`). A file keeps its own type when it has one; it agreed with
+#' gdm in every GROUP file checked (pipsystem handoff m3-gd-type-source).
+#'
+#' @param merged Named list of survey tables, as returned by
+#'   [pd_cpfw_merge()].
+#' @param gdm The auxiliary table `gdm`, or `NULL`.
+#' @return `merged`, with the `gd_type` attribute set on each `pipgd` table
+#'   that had none and has exactly one type in gdm.
+#' @noRd
+pd_fill_gd_type <- function(merged, gdm) {
+  for (name in names(merged)) {
+    dt <- merged[[name]]
+    if (!inherits(dt, "pipgd") || !is.null(attr(dt, "gd_type"))) {
+      next
+    }
+    gd_type <- pd_gdm_gd_type(dt, gdm)
+    if (!is.null(gd_type)) {
+      data.table::setattr(dt, "gd_type", gd_type)
+      merged[[name]] <- dt
+    }
+  }
+  return(merged)
+}
+
+# The one group data type gdm has for the survey's country and year, or NULL
+# when gdm has none or more than one: get_gd_type() then stops the survey.
+pd_gdm_gd_type <- function(dt, gdm) {
+  country <- toupper(as.character(attr(dt, "country_code")))
+  year <- suppressWarnings(as.integer(attr(dt, "surveyid_year")))
+  if (is.null(gdm) || length(country) != 1L || length(year) != 1L ||
+      is.na(year)) {
+    return(NULL)
+  }
+  same_survey <- toupper(gdm$country_code) == country &
+    as.integer(gdm$year) == year
+  types <- unique(toupper(gdm$gd_type[same_survey]))
+  types <- types[!is.na(types) & nzchar(types)]
+  if (length(types) != 1L) {
+    return(NULL)
+  }
+  return(types)
 }
 
 #' Clean group data per area
