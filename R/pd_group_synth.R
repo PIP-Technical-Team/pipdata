@@ -106,7 +106,11 @@ pd_synth_group_file <- function(gd, gdm, pip_id) {
       }
     )
     pd_check_synth_area(synth, daily_mean, level, pip_id)
-    synth[, area := area_value]
+    # A file without area that took an urban or rural gdm mean is labelled
+    # with that area: the check before saving wants an area in a subnational
+    # survey.
+    area_label <- if (no_area && level != "national") level else area_value
+    synth[, area := area_label]
     synth
   })
 

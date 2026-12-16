@@ -247,6 +247,8 @@ test_that("a file without area takes the survey's only gdm mean", {
     600 * 12 / 365,
     tolerance = 0.001
   )
+  # The rows are labelled with the area of that mean.
+  expect_identical(unique(synth$area), "urban")
   # With two gdm means and no area, the survey is refused.
   expect_error(
     pd_synth_group_files(clean, synth_test_gdm(c("rural", "urban"))),
