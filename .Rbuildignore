@@ -19,3 +19,5 @@
 ^log_reports$
 ^old_files$
 ^roadmap\.json$
+^AGENTS\.md$
+^CLAUDE\.md$
