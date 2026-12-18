@@ -656,3 +656,57 @@ test_that("welfare type is the fourth part of the output name", {
     c("INC", NA, NA)
   )
 })
+
+test_that("clean reconciliation keeps older size and date types for every row", {
+  # An older list stores sizes as fs_bytes and dates as date-times.
+  master <- data.table::data.table(
+    survey_id = c("s", "t"), pip_id = c("p", "q"),
+    version_id_data = c("old", "q1"), content_hash_data = c("oldh", "qh"),
+    size_bytes_data = structure(c(10, 20), class = c("fs_bytes", "numeric")),
+    created_at_data = as.POSIXct(
+      c("2026-05-20 10:00:00", "2026-05-28 11:00:00"), tz = "UTC"
+    )
+  )
+  result <- data.table::data.table(
+    survey_id = "s", pip_id = "p", version_id = "new", content_hash = "newh",
+    size_bytes = 30,
+    created_at = "2026-12-18T22:00:00.123456Z", success = TRUE
+  )
+  out <- pd_reconcile_inventory(master, "clean", result, "s", "p")
+
+  expect_true(out$success)
+  candidate <- out$candidate
+  expect_s3_class(candidate$size_bytes_data, "fs_bytes")
+  expect_s3_class(candidate$created_at_data, "POSIXct")
+  # The survey outside the run keeps its date and size.
+  expect_identical(
+    format(candidate[pip_id == "q", created_at_data], tz = "UTC"),
+    "2026-05-28 11:00:00"
+  )
+  expect_equal(unclass(candidate[pip_id == "q", size_bytes_data]), 20)
+  # The rerun survey has the size and date of its new file.
+  expect_equal(unclass(candidate[pip_id == "p", size_bytes_data]), 30)
+  expect_identical(
+    format(candidate[pip_id == "p", created_at_data], tz = "UTC"),
+    "2026-12-18 22:00:00"
+  )
+})
+
+test_that("clean reconciliation fails instead of blanking a date it cannot read", {
+  master <- data.table::data.table(
+    survey_id = c("s", "t"), pip_id = c("p", "q"),
+    version_id_data = c("old", "q1"), content_hash_data = c("oldh", "qh"),
+    created_at_data = as.POSIXct(
+      c("2026-05-20 10:00:00", "2026-05-28 11:00:00"), tz = "UTC"
+    )
+  )
+  result <- data.table::data.table(
+    survey_id = "s", pip_id = "p", version_id = "new", content_hash = "newh",
+    created_at = "not a date", success = TRUE
+  )
+  out <- pd_reconcile_inventory(master, "clean", result, "s", "p")
+
+  expect_false(out$success)
+  expect_identical(out$reason, "column_type_mismatch")
+  expect_identical(out$candidate, master[pip_id == "q"])
+})

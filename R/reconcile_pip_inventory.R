@@ -30,19 +30,34 @@ pd_reconcile_inventory <- function(master, stage, results, survey_id = NULL,
       "aux_ppp_hash_at_deflation", "aux_pop_hash_at_deflation",
       "latest_release_version_id"
     )
-    receipt_cols <- c("alias", "artifact", "path", "version_id",
-                      "content_hash", "skipped", "success", "error",
-                      "input_hash", "code_hash", "stage")
-    invariant_cols <- setdiff(names(results), c(receipt_cols, downstream))
+    source_fields <- unname(.PD_DLW_SOURCE_COLUMNS)
+    file_fields <- c(
+      version_id = "version_id_data",
+      content_hash = "content_hash_data",
+      size_bytes = "size_bytes_data",
+      created_at = "created_at_data",
+      stats::setNames(source_fields, source_fields)
+    )
+    receipt_cols <- c("alias", "artifact", "path", "skipped", "success",
+                      "error", "input_hash", "code_hash", "stage")
+    invariant_cols <- setdiff(
+      names(results), c(receipt_cols, downstream, names(file_fields), file_fields)
+    )
     add <- results[, invariant_cols, with = FALSE]
-    add[, `:=`(survey_id = selected_survey_id,
-               version_id_data = results$version_id,
-               content_hash_data = results$content_hash)]
-    # The list keeps its own columns, plus the ones this step writes. A
-    # column that only the results have is not added to the list.
+    add[, survey_id := selected_survey_id]
+    # Replace file facts together, including any missing fields on a prior row.
+    for (field in names(file_fields)) {
+      column <- file_fields[[field]]
+      if (field %in% names(results) || column %in% names(out)) {
+        template <- if (column %in% names(out)) out[[column]] else old[[column]]
+        value <- pd_match_column_type(results[[field]] %||% NA, template)
+        if (is.null(value)) return(fail("column_type_mismatch"))
+        data.table::set(add, j = column, value = value)
+      }
+    }
     list_columns <- union(
       names(out),
-      c("survey_id", "pip_id", "version_id_data", "content_hash_data")
+      c("survey_id", "pip_id", file_fields)
     )
     # One row per new output, with what the list already holds for it.
     # Only the key of the results goes into the join: joining the whole
@@ -107,4 +122,35 @@ pd_welfare_type_from_pip_id <- function(pip_id) {
   )
 
   return(welfare_type)
+}
+
+# Give a new file fact the type its list column already has, so that adding
+# the row keeps every value (an older list may store sizes as `fs_bytes` or
+# dates as date-times). Returns NULL when a value would be lost, so the
+# caller fails the step instead of writing a blank.
+pd_match_column_type <- function(value, template) {
+  # An absent column, or one that holds only blanks, takes the new type.
+  if (is.null(template) || (is.logical(template) && all(is.na(template)))) {
+    return(value)
+  }
+  if (inherits(template, "POSIXct")) {
+    converted <- tryCatch(
+      as.POSIXct(
+        as.character(value),
+        tz = "UTC",
+        tryFormats = c("%Y-%m-%dT%H:%M:%OSZ", "%Y-%m-%dT%H:%M:%OS",
+                       "%Y-%m-%d %H:%M:%OS")
+      ),
+      error = function(e) rep(as.POSIXct(NA, tz = "UTC"), length(value))
+    )
+    attr(converted, "tzone") <- attr(template, "tzone")
+  } else {
+    converted <- value
+    suppressWarnings(storage.mode(converted) <- storage.mode(template))
+    oldClass(converted) <- oldClass(template)
+  }
+  if (any(!is.na(value) & is.na(converted))) {
+    return(NULL)
+  }
+  converted
 }

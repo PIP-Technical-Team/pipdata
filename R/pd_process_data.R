@@ -238,6 +238,15 @@ pd_inventory_writer <- function(alias, id, verbose = FALSE) {
   invisible(inv_row)
 }
 
+# Validated DLW columns use the same names as in build_pip_inventory().
+.PD_DLW_SOURCE_COLUMNS <- c(
+  pipeline_version = "pipeline_version_dlw",
+  latest_version_id = "latest_version_id_dlw",
+  content_hash = "content_hash_dlw",
+  Checksum = "Checksum_dlw",
+  file_path = "path_dlw"
+)
+
 pd_execute_clean <- function(action, inv_row, execution, recode_spec,
                              verbose = FALSE) {
   survey_id <- action$survey_id[[1L]]
@@ -279,9 +288,17 @@ pd_execute_clean <- function(action, inv_row, execution, recode_spec,
         class = "pipdata_clean_receipt_invalid"
       )
     }
-    invariant <- data.table::copy(inv_row)
+    # Copy source facts before joining the separate clean-file receipts.
+    invariant <- data.table::as.data.table(data.table::copy(inv_row))
+    for (field in names(.PD_DLW_SOURCE_COLUMNS)) {
+      data.table::set(
+        invariant, j = .PD_DLW_SOURCE_COLUMNS[[field]],
+        value = inv_row[[field]] %||% NA
+      )
+    }
     inv_drop <- intersect(
-      c("content_hash", "version_id", "path", "alias", "artifact", "skipped", "success", "error"),
+      c(names(.PD_DLW_SOURCE_COLUMNS), "version_id", "path", "alias",
+        "artifact", "skipped", "success", "error", "size_bytes", "created_at"),
       names(invariant)
     )
     if (length(inv_drop)) {

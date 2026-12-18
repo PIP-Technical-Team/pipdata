@@ -139,6 +139,7 @@ pd_save_receipt <- function(x, id, alias, verbose = FALSE, lease = NULL) {
   if (inherits(result, "error")) {
     return(list(alias = alias, artifact = id, path = NA_character_,
                 version_id = NA_character_, content_hash = NA_character_,
+                size_bytes = NA_real_, created_at = NA_character_,
                 skipped = FALSE, success = FALSE, error = conditionMessage(result)))
   }
   path <- result$path %||% NA_character_
@@ -159,16 +160,21 @@ pd_save_receipt <- function(x, id, alias, verbose = FALSE, lease = NULL) {
       content_hash <- match$content_hash[[1L]]
     }
   }
-  exact <- !is.null(versions) && sum(versions$version_id == version_id &
-    versions$content_hash == content_hash) == 1L
+  exact_rows <- versions$version_id == version_id &
+    versions$content_hash == content_hash
+  exact <- !is.null(versions) && sum(exact_rows) == 1L
   success <- is.character(path) && length(path) == 1L && nzchar(path) &&
     is.character(version_id) && length(version_id) == 1L && nzchar(version_id) &&
     identical(content_hash, attempted_hash) && exact
+  saved <- if (isTRUE(success)) versions[which(exact_rows)]
   # stamp returns the reason of a failed save in `error`; keep it
   failure <- result$error %||% "Stamp receipt verification failed."
   list(alias = alias, artifact = id, path = path, version_id = version_id,
-       content_hash = content_hash, skipped = skipped, success = success,
-       error = if (success) NA_character_ else failure)
+       content_hash = content_hash,
+       size_bytes = saved$size_bytes %||% NA_real_,
+       created_at = saved$created_at %||% NA_character_,
+       skipped = skipped, success = success,
+       error = if (isTRUE(success)) NA_character_ else failure)
 }
 
 # Message of a failed save: the fixed text, then the reasons the saves gave.

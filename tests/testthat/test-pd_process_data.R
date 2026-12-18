@@ -723,3 +723,96 @@ test_that("each saved cleaned file writes one log line with its store", {
   pd_execute_clean(action, inv_row, execution, recode_spec = list())
   expect_length(save_lines(), before + 1L)
 })
+
+reconcile_test_clean_save <- function(master, inv_row) {
+  pip_id <- "BOL_2020_EH_INC_ALL"
+  action <- data.table::data.table(
+    survey_id = inv_row$survey_id, input_hash = "input", code_hash = "code",
+    expected_pip_ids = list(pip_id)
+  )
+  execution <- list(snapshot = list(aux = list(objects = list())))
+  clean <- stats::setNames(list(data.table::data.table(x = 1)), pip_id)
+  testthat::local_mocked_bindings(
+    inv_dlw_load = function(...) data.table::data.table(),
+    pd_cpfw_merge = function(...) list(),
+    pd_dlw_clean = function(...) clean,
+    pd_validate_clean_output = function(clean) invisible(clean),
+    pd_aux_attr = function(...) stats::setNames(list(list()), pip_id),
+    pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_log_clean_save = function(...) invisible(NULL),
+    .package = "pipdata"
+  )
+  testthat::local_mocked_bindings(
+    pip_write = function(...) list(
+      path = "clean.qs2", version_id = "clean-v2",
+      metadata = list(content_hash = "clean-hash")
+    ),
+    .package = "pipload"
+  )
+  # Two saved versions have the same content. The write identifies the
+  # second row, whose size and date differ from the latest version's.
+  testthat::local_mocked_bindings(
+    st_hash_obj = function(x) "clean-hash",
+    st_versions = function(path, alias) data.table::data.table(
+      version_id = c("clean-v3", "clean-v2"),
+      content_hash = "clean-hash",
+      size_bytes = c(310, 220),
+      created_at = c("2026-12-18T12:00:00Z", "2026-12-18T11:00:00Z")
+    ),
+    .package = "stamp"
+  )
+
+  result <- pd_execute_clean(action, inv_row, execution, recode_spec = list())
+  expect_true(result$success)
+  reconciled <- pd_reconcile_inventory(
+    master, "clean", result$receipts, inv_row$survey_id, pip_id
+  )
+  expect_true(reconciled$success)
+  return(reconciled$candidate)
+}
+
+test_that("a new clean inventory row records the input and saved version", {
+  inv_row <- make_process_validation_inventory()[1L]
+  master <- data.table::data.table(
+    survey_id = character(), pip_id = character()
+  )
+
+  out <- reconcile_test_clean_save(master, inv_row)
+
+  expect_identical(out$latest_version_id_dlw, "v1")
+  expect_identical(out$content_hash_dlw, "hash-1")
+  expect_identical(out$Checksum_dlw, "checksum-1")
+  expect_identical(out$path_dlw, "bol.qs2")
+  expect_identical(out$pipeline_version_dlw, 1L)
+  expect_identical(out$version_id_data, "clean-v2")
+  expect_identical(out$content_hash_data, "clean-hash")
+  expect_identical(out$size_bytes_data, 220)
+  expect_identical(out$created_at_data, "2026-12-18T11:00:00Z")
+})
+
+test_that("an existing clean inventory row replaces earlier file facts", {
+  inv_row <- make_process_validation_inventory()[1L]
+  inv_row[, `:=`(
+    Checksum = NULL, size_bytes = 999, created_at = "2026-12-17T10:00:00Z"
+  )]
+  master <- data.table::data.table(
+    survey_id = inv_row$survey_id, pip_id = "BOL_2020_EH_INC_ALL",
+    latest_version_id_dlw = "raw-old", content_hash_dlw = "raw-hash-old",
+    Checksum_dlw = "old-checksum", path_dlw = "old.qs2",
+    pipeline_version_dlw = 0L, version_id_data = "clean-v1",
+    content_hash_data = "clean-hash-old", size_bytes_data = 110,
+    created_at_data = "2026-12-16T10:00:00Z"
+  )
+
+  out <- reconcile_test_clean_save(master, inv_row)
+
+  expect_identical(out$latest_version_id_dlw, "v1")
+  expect_identical(out$content_hash_dlw, "hash-1")
+  expect_true(is.na(out$Checksum_dlw))
+  expect_identical(out$path_dlw, "bol.qs2")
+  expect_identical(out$pipeline_version_dlw, 1L)
+  expect_identical(out$version_id_data, "clean-v2")
+  expect_identical(out$content_hash_data, "clean-hash")
+  expect_identical(out$size_bytes_data, 220)
+  expect_identical(out$created_at_data, "2026-12-18T11:00:00Z")
+})
