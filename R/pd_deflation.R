@@ -1088,13 +1088,22 @@ deflate_wlf <- function(dt) {
   # computations   ---------
   #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   base_years <- attributes(dt)$base_years
+  # The release worker would save a table with only local welfare if
+  # there were no rounds to visit. Fail this survey before that write.
+  if (!length(base_years)) {
+    rlang::abort(
+      "CPI and PPP have no common price year for this survey.",
+      class = c("pd_deflation_no_common_year", "pd_deflation", "piperr")
+    )
+  }
 
   dt_c <- copy(dt) # Fix copy
 
-  # get_welfare_ppp mutates dt_c in-place via data.table := assignment.
-  # purrr::walk is used instead of purrr::map to make the side-effect
-  # intent explicit and avoid silently discarding the return values.
-  purrr::walk(base_years, get_welfare_ppp, dt = dt_c)
+  # Each year adds columns in place. Pass price errors directly to the
+  # release worker so it can record the failure for this survey alone.
+  for (year in base_years) {
+    get_welfare_ppp(dt_c, year)
+  }
 
   #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   # Return   ---------
@@ -1102,7 +1111,7 @@ deflate_wlf <- function(dt) {
 
 }
 
-#' Defate welfare variable to PPP values
+#' Convert daily local welfare to PPP after applying the round's minimum
 #'
 #' @param dt_wlcu data.table with welfare variable called `welfare_lcu`
 #' @param base_year numeric: base year
@@ -1122,12 +1131,41 @@ get_welfare_ppp <- function(dt_wlcu, base_year) {
 
   welf_vars <- glue("welfare_{ppp_vars}")
 
+  # Start from the original daily amounts for every price series. Each
+  # observation can have its own prices, even within the same survey.
+  minimum_ppp <- switch(as.character(base_year),
+    "2021" = 0.28,
+    "2017" = 0.25,
+    "2011" = 0.22,
+    0
+  )
+  cpi_factor <- dt_wlcu[[cpiv]]
+  if (is.null(cpi_factor) || any(!is.finite(cpi_factor) | cpi_factor <= 0)) {
+    rlang::abort(
+      paste("Missing or invalid CPI price factor for", base_year),
+      class = c("add_cpi", "piperr")
+    )
+  }
+  if (!length(ppp_vars)) {
+    rlang::abort(
+      paste("Missing PPP price factor for", base_year),
+      class = c("add_ppp", "piperr")
+    )
+  }
+
   dt_wlcu[,
-     (welf_vars) := lapply(.SD, \(v) {
+     (welf_vars) := lapply(.SD, \(ppp_factor) {
+       if (any(!is.finite(ppp_factor) | ppp_factor <= 0)) {
+         rlang::abort(
+           paste("Missing or invalid PPP price factor for", base_year),
+           class = c("add_ppp", "piperr")
+         )
+       }
+       minimum_lcu <- minimum_ppp * ppp_factor * cpi_factor
        wbpip::deflate_welfare_mean(
-         welfare_mean = welfare_lcu,
-         ppp          = v,
-         cpi          = get(cpiv)
+         welfare_mean = pmax(welfare_lcu, minimum_lcu),
+         ppp          = ppp_factor,
+         cpi          = cpi_factor
        )
      }),
      .SDcols = ppp_vars]

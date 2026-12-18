@@ -231,6 +231,39 @@ test_that("candidate selection is pure and honors retry and five modules", {
   expect_identical(prior, prior_before)
 })
 
+test_that("a new harmonization with unchanged contents has its own file", {
+  previous <- make_dlw_catalog()[1L]
+  previous[, FileName := "BOL_2020_EH_V01_M_V01_A_GMD_ALL.dta"]
+  updated <- data.table::copy(previous)
+  updated[, `:=`(
+    Veralt = "02", FileName = "BOL_2020_EH_V01_M_V02_A_GMD_ALL.dta"
+  )]
+  server <- data.table::rbindlist(list(previous, updated))
+  prior <- data.table::copy(previous)
+  prior[, data_available := "Yes"]
+
+  selected <- .select_dlw_acquisition_candidates(server, prior, FALSE)
+  expect_identical(selected$FileName, updated$FileName)
+  expect_identical(selected$Veralt, "02")
+
+  # A failed download cannot enter validation or displace the valid file.
+  results <- selected[, .(FileName, data_available = "No")]
+  partial <- .merge_dlw_acquisition_inventory(server, prior, results)
+  expect_identical(.active_dlw_validation_keys(partial)$FileName,
+                   previous$FileName)
+  expect_equal(nrow(.select_dlw_acquisition_candidates(server, partial, FALSE)),
+               0L)
+  retry <- .select_dlw_acquisition_candidates(server, partial, TRUE)
+  expect_identical(retry$FileName, updated$FileName)
+
+  results[, data_available := "Yes"]
+  complete <- .merge_dlw_acquisition_inventory(server, partial, results)
+  expect_setequal(.active_dlw_validation_keys(complete)$FileName,
+                  server$FileName)
+  expect_equal(nrow(.select_dlw_acquisition_candidates(server, complete, TRUE)),
+               0L)
+})
+
 test_that("authoritative merge handles current stale changed and ASPIRE rows", {
   server <- .normalize_dlw_acquisition_catalog(
     make_dlw_catalog(),

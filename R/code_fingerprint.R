@@ -28,7 +28,8 @@
               "deflation.pipgd", "safe_deflation", ".validate_deflation_input",
               ".deflation_pipmd_core", ".deflation_pipgd_core",
               "finalize_deflation_output", "add_aux", "welfare_lcu",
-               "deflate_wlf", "char_to_fct", "ppp_to_wide", "add_cpi",
+               "deflate_wlf", "get_welfare_ppp", "char_to_fct",
+               "ppp_to_wide", "add_cpi",
                "add_ppp", "cpi_ppp_years", "data_level_column", "log_failure", "pd_env_set",
               "pd_env_rm", "piperr", "add_log", "find_condition",
               "pd_clean_store")

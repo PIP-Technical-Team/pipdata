@@ -465,6 +465,24 @@ test_that("a survey not validated now is reported and the run goes on", {
   # The work list is limited to the validated surveys at every step.
   expect_identical(planned_scope, survey_id)
   expect_identical(refreshed_scopes, list(survey_id, survey_id))
+
+  # Both countries now have valid files. Restricting the run must still
+  # exclude the second country from the initial plan and both later stages.
+  other <- pipeline_test_inventory(not_validated_id)
+  other[, `:=`(
+    country_code = "BOL", surveyid_year = 2021L, survey_acronym = "EH"
+  )]
+  both <- data.table::rbindlist(list(other, inventory))
+  before <- data.table::copy(both)
+  master_reads <- 0L
+  planned_scope <- NULL
+  refreshed_scopes <- list()
+  restricted <- pd_run_pipeline(inv = both, countries = "col", verbose = FALSE)
+  expect_identical(restricted$status, "cached")
+  expect_length(restricted$warnings, 0L)
+  expect_identical(planned_scope, survey_id)
+  expect_identical(refreshed_scopes, list(survey_id, survey_id))
+  expect_identical(both, before)
 })
 
 test_that("authoritative force selectors discard the pre-lease reverse map", {
