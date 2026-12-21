@@ -120,14 +120,38 @@ c4_pipeline_write_seed <- function(x, id, alias) {
   as.integer(seed %% (.Machine$integer.max - 1L) + 1L)
 }
 
-c4_pipeline_write_time <- function(x, id, alias) {
+# Fake write clock. Minutes and seconds come from the content, so two
+# fixtures that write the same content get the same version ids. The hour
+# is the number of versions this file already has, so each new version of
+# a file is later than the one before, as with a real clock (stamp orders
+# versions by time).
+c4_pipeline_write_time <- function(x, id, alias, prior_versions = 0L) {
   seed <- c4_pipeline_write_seed(x, id, alias)
   sprintf(
-    "2026-09-01T00:%02d:%02d.%06dZ",
+    "2026-09-01T%02d:%02d:%02d.%06dZ",
+    as.integer(prior_versions),
     seed %% 60L,
     (seed %/% 60L) %% 60L,
     seed %% 1000000L
   )
+}
+
+c4_pipeline_version_key <- function(id, alias) {
+  paste(alias, id, sep = "/")
+}
+
+c4_pipeline_prior_versions <- function(fixture, id, alias) {
+  fixture$version_counts[[c4_pipeline_version_key(id, alias)]] %||% 0L
+}
+
+c4_pipeline_count_version <- function(fixture, id, alias, result) {
+  if (isTRUE(result$skipped)) {
+    return(invisible(NULL))
+  }
+  key <- c4_pipeline_version_key(id, alias)
+  fixture$version_counts[[key]] <-
+    c4_pipeline_prior_versions(fixture, id, alias) + 1L
+  invisible(NULL)
 }
 
 c4_pipeline_fixture <- function(alias_suffix = NULL, root = NULL) {
@@ -163,14 +187,19 @@ c4_pipeline_fixture <- function(alias_suffix = NULL, root = NULL) {
     .PD_CLEAN_STORES, "pip_meta", "pip_deflated"
   ))
   fixture$catalog_permuted <- FALSE
+  fixture$version_counts <- list()
 
   write_receipt <- function(x, id, alias) {
+    write_time <- c4_pipeline_write_time(
+      x, id, alias, c4_pipeline_prior_versions(fixture, id, alias)
+    )
     receipt <- testthat::with_mocked_bindings(
       pd_save_receipt(x, id, fixture$aliases[[alias]]),
-      .st_now_utc = function() c4_pipeline_write_time(x, id, alias),
+      .st_now_utc = function() write_time,
       .package = "stamp"
     )
     stopifnot(isTRUE(receipt$success))
+    c4_pipeline_count_version(fixture, id, alias, receipt)
     receipt$alias <- alias
     receipt
   }
@@ -455,6 +484,9 @@ c4_pipeline_run <- function(
     if (alias %in% names(counters$writes)) {
       counters$writes[[alias]] <- counters$writes[[alias]] + 1L
     }
+    write_time <- c4_pipeline_write_time(
+      x, id, alias, c4_pipeline_prior_versions(fixture, id, alias)
+    )
     result <- testthat::with_mocked_bindings(
       real_pip_write(
         x = x,
@@ -463,9 +495,10 @@ c4_pipeline_run <- function(
         verbose = verbose,
         ...
       ),
-      .st_now_utc = function() c4_pipeline_write_time(x, id, alias),
+      .st_now_utc = function() write_time,
       .package = "stamp"
     )
+    c4_pipeline_count_version(fixture, id, alias, result)
     if (identical(alias, "pip_master") &&
         identical(id, "pip_master_inventory")) {
       fixture$master <- data.table::copy(data.table::as.data.table(x))

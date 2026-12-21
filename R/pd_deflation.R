@@ -523,11 +523,11 @@ pd_deflation_exact <- function(pip_id, data_version_id, metadata_version_id,
                           version = data_version_id, verbose = verbose)
   meta <- pipload::pip_read(id = pip_id, alias = "pip_meta",
                             version = metadata_version_id, verbose = verbose)
-  if (!is.null(data_hash) && !identical(stamp::st_hash_obj(dt), data_hash)) {
+  if (!is.null(data_hash) && !stamp::st_hash_matches(dt, data_hash)) {
     cli::cli_abort("Exact cleaned-data hash mismatch.",
                    class = c("pd_deflation_exact_hash", "piperr"))
   }
-  if (!is.null(metadata_hash) && !identical(stamp::st_hash_obj(meta), metadata_hash)) {
+  if (!is.null(metadata_hash) && !stamp::st_hash_matches(meta, metadata_hash)) {
     cli::cli_abort("Exact metadata hash mismatch.",
                    class = c("pd_deflation_exact_hash", "piperr"))
   }
@@ -551,12 +551,11 @@ pd_deflation_exact_strict <- function(pip_id, data_version_id,
                           version = data_version_id, verbose = verbose)
   meta <- pipload::pip_read(id = pip_id, alias = "pip_meta",
                             version = metadata_version_id, verbose = verbose)
-  if (!is.null(data_hash) && !identical(stamp::st_hash_obj(dt), data_hash)) {
+  if (!is.null(data_hash) && !stamp::st_hash_matches(dt, data_hash)) {
     cli::cli_abort("Exact cleaned-data hash mismatch.",
                    class = c("pd_deflation_exact_hash", "piperr"))
   }
-  if (!is.null(metadata_hash) &&
-      !identical(stamp::st_hash_obj(meta), metadata_hash)) {
+  if (!is.null(metadata_hash) && !stamp::st_hash_matches(meta, metadata_hash)) {
     cli::cli_abort("Exact metadata hash mismatch.",
                    class = c("pd_deflation_exact_hash", "piperr"))
   }

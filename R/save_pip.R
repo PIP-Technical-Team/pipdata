@@ -129,9 +129,23 @@ pd_log_clean_save <- function(pip_id, store, version_id) {
   )
 }
 
+# Which stored hashes `x` matches, each under the hash method its version
+# recorded. `x` is hashed once per method in use, not once per version: a
+# file such as the master inventory has hundreds of versions. A version
+# without a recorded method was hashed with obj-v1, as stamp assumes.
+pd_hash_matches_rows <- function(x, hashes, methods) {
+  methods <- methods %||% rep(NA_character_, length(hashes))
+  methods[is.na(methods) | !nzchar(methods)] <- "obj-v1"
+  matches <- logical(length(hashes))
+  for (method in unique(methods)) {
+    rows <- which(methods == method)
+    matches[rows] <- hashes[rows] == stamp::st_hash_obj(x, method = method)
+  }
+  matches %in% TRUE
+}
+
 pd_save_receipt <- function(x, id, alias, verbose = FALSE, lease = NULL) {
   if (!is.null(lease)) pd_lease_assert(lease)
-  attempted_hash <- stamp::st_hash_obj(x)
   result <- tryCatch(
     pipload::pip_write(x = x, id = id, alias = alias, verbose = verbose),
     error = function(e) e
@@ -150,11 +164,16 @@ pd_save_receipt <- function(x, id, alias, verbose = FALSE, lease = NULL) {
     tryCatch(stamp::st_versions(path, alias = alias), error = function(e) NULL)
   } else NULL
   if (skipped && !is.null(versions)) {
-    match_rows <- versions$content_hash == attempted_hash
+    candidates <- seq_len(nrow(versions))
     if (!is.na(version_id) && nzchar(version_id)) {
-      match_rows <- match_rows & versions$version_id == version_id
+      candidates <- which(versions$version_id == version_id)
     }
-    match <- versions[which(match_rows)]
+    match_rows <- pd_hash_matches_rows(
+      x,
+      hashes = versions$content_hash[candidates],
+      methods = versions$hash_method[candidates]
+    )
+    match <- versions[candidates[match_rows]]
     if (nrow(match) == 1L) {
       version_id <- match$version_id[[1L]]
       content_hash <- match$content_hash[[1L]]
@@ -162,11 +181,14 @@ pd_save_receipt <- function(x, id, alias, verbose = FALSE, lease = NULL) {
   }
   exact_rows <- versions$version_id == version_id &
     versions$content_hash == content_hash
-  exact <- !is.null(versions) && sum(exact_rows) == 1L
+  saved <- if (isTRUE(sum(exact_rows) == 1L)) {
+    versions[which(exact_rows)]
+  }
   success <- is.character(path) && length(path) == 1L && nzchar(path) &&
     is.character(version_id) && length(version_id) == 1L && nzchar(version_id) &&
-    identical(content_hash, attempted_hash) && exact
-  saved <- if (isTRUE(success)) versions[which(exact_rows)]
+    !is.null(saved) &&
+    stamp::st_hash_matches(x, content_hash, method = saved$hash_method)
+  if (!isTRUE(success)) saved <- NULL
   # stamp returns the reason of a failed save in `error`; keep it
   failure <- result$error %||% "Stamp receipt verification failed."
   list(alias = alias, artifact = id, path = path, version_id = version_id,

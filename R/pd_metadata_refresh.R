@@ -68,7 +68,7 @@ pd_reconstruct_metadata_base <- function(action, snapshot, pip_id) {
     alias = pd_clean_store(pip_id),
     verbose = FALSE
   )
-  if (!identical(stamp::st_hash_obj(clean), action$data_hash[[1L]])) {
+  if (!stamp::st_hash_matches(clean, action$data_hash[[1L]])) {
     rlang::abort(
       "Pinned cleaned artifact failed hash verification.",
       class = "pipdata_metadata_base_invalid"
@@ -104,7 +104,7 @@ pd_execute_metadata <- function(action, snapshot, execution,
       pip_id, version = action$metadata_version_id[[1L]],
       alias = "pip_meta", verbose = FALSE
     )
-    if (!identical(stamp::st_hash_obj(metadata), action$metadata_hash[[1L]])) {
+    if (!stamp::st_hash_matches(metadata, action$metadata_hash[[1L]])) {
       rlang::abort("Pinned metadata failed hash verification.",
                    class = "pipdata_metadata_base_invalid")
     }

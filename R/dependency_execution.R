@@ -298,7 +298,9 @@ pd_freeze_aux_snapshot <- function(measures, verbose = FALSE) {
                                      version = rows$version_id[i],
                                      ppp_defaults = FALSE,
                                      verbose = verbose)
-    if (!identical(stamp::st_hash_obj(object), rows$content_hash[i])) {
+    if (!stamp::st_hash_matches(
+      object, rows$content_hash[i], method = rows$hash_method[i]
+    )) {
       rlang::abort("Pinned auxiliary artifact failed hash verification.",
                    class = "pipdata_dependency_aux_drift")
     }

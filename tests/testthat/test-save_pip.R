@@ -2,7 +2,7 @@ test_that("typed receipt rejects write failures", {
   local_mocked_bindings(
     pip_write = function(...) stop("write failed"), .package = "pipload"
   )
-  local_mocked_bindings(st_hash_obj = function(x) "h", .package = "stamp")
+  local_mocked_bindings(st_hash_obj = function(x, method) "h", .package = "stamp")
   receipt <- pd_save_receipt(data.frame(x = 1), "id", "pip")
   expect_false(receipt$success)
   expect_match(receipt$error, "write failed")
@@ -15,7 +15,7 @@ test_that("typed receipt accepts one exact stamp row", {
     .package = "pipload"
   )
   local_mocked_bindings(
-    st_hash_obj = function(x) "h",
+    st_hash_obj = function(x, method) "h",
     st_versions = function(path, alias) data.table::data.table(
       version_id = "v1", content_hash = "h"
     ),
@@ -51,7 +51,7 @@ test_that("typed receipt keeps the reason stamp gives for a failed save", {
     .package = "pipload"
   )
   local_mocked_bindings(
-    st_hash_obj = function(x) "h",
+    st_hash_obj = function(x, method) "h",
     st_versions = function(...) NULL,
     .package = "stamp"
   )

@@ -582,7 +582,7 @@ test_that("standalone process adapter actively validates its metadata subset", {
     .package = "pipload"
   )
   testthat::local_mocked_bindings(
-    st_hash_obj = function(x) "meta-h1",
+    st_hash_obj = function(x, method) "meta-h1",
     .package = "stamp"
   )
   testthat::local_mocked_bindings(
@@ -752,7 +752,7 @@ reconcile_test_clean_save <- function(master, inv_row) {
   # Two saved versions have the same content. The write identifies the
   # second row, whose size and date differ from the latest version's.
   testthat::local_mocked_bindings(
-    st_hash_obj = function(x) "clean-hash",
+    st_hash_obj = function(x, method) "clean-hash",
     st_versions = function(path, alias) data.table::data.table(
       version_id = c("clean-v3", "clean-v2"),
       content_hash = "clean-hash",

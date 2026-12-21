@@ -33,7 +33,7 @@ test_that("metadata-only worker reads only pinned compact metadata", {
     .package = "pipload"
   )
   testthat::local_mocked_bindings(
-    st_hash_obj = function(x) "mh",
+    st_hash_obj = function(x, method) "mh",
     .package = "stamp"
   )
   testthat::local_mocked_bindings(
@@ -63,7 +63,7 @@ test_that("metadata restart reconstructs from exact cleaned artifact", {
     .package = "pipload"
   )
   testthat::local_mocked_bindings(
-    st_hash_obj = function(x) "dh2",
+    st_hash_obj = function(x, method) "dh2",
     .package = "stamp"
   )
   testthat::local_mocked_bindings(
@@ -104,7 +104,7 @@ test_that("metadata of an ALL file reads its cleaned data from pip_tm", {
     .package = "pipload"
   )
   testthat::local_mocked_bindings(
-    st_hash_obj = function(x) "dh2",
+    st_hash_obj = function(x, method) "dh2",
     .package = "stamp"
   )
   testthat::local_mocked_bindings(
@@ -182,7 +182,7 @@ test_that("legacy canonical migration reconstructs exact clean and frozen aux", 
     .package = "pipload"
   )
   testthat::local_mocked_bindings(
-    st_hash_obj = function(x) {
+    st_hash_obj = function(x, method) {
       if (is.list(x) && identical(x$source, "stale-metadata")) {
         "meta-h1"
       } else {
@@ -244,7 +244,7 @@ test_that("metadata restart rejects a cleaned artifact hash mismatch", {
     .package = "pipload"
   )
   testthat::local_mocked_bindings(
-    st_hash_obj = function(x) "different",
+    st_hash_obj = function(x, method) "different",
     .package = "stamp"
   )
   expect_error(
@@ -276,7 +276,7 @@ test_that("invalid pinned metadata schema reconstructs from exact clean data", {
     .package = "pipload"
   )
   testthat::local_mocked_bindings(
-    st_hash_obj = function(x) {
+    st_hash_obj = function(x, method) {
       if (is.list(x) && !data.table::is.data.table(x)) "mh" else "dh2"
     },
     .package = "stamp"
