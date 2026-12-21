@@ -32,7 +32,7 @@ Imports:
     labelled,
     DT,
     dlw,
-    stamp (>= 0.0.11)
+    stamp (>= 0.1.1.9001)
 Suggests: 
     pkgload,
     testthat (>= 3.0.0),
