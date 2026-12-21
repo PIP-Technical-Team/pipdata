@@ -282,7 +282,7 @@ test_that("acquisition canonicalization ignores ordering and transient attribute
     c(
       "Country", "Year", "Survey_acronym", "Vermast", "Veralt",
       "Module", "Collection", "FileName", "Checksum", "Ext",
-      "server_note", "data_available"
+      "revision_reason", "server_note", "data_available"
     )
   )
   expect_identical(
@@ -499,7 +499,7 @@ test_that("one-survey worker forces the exact catalog file download", {
   testthat::local_mocked_bindings(
     dlw_get_gmd = function(...) {
       observed <<- list(...)
-      data.table::data.table(value = 1L)
+      data.table::data.table(weight = 1, welfare = 1, age = 1L)
     },
     .package = "dlw"
   )
@@ -536,12 +536,17 @@ test_that("one-survey worker forces the exact catalog file download", {
   # Saved through stamp under the lower-case name that validation loads.
   expect_identical(as.character(saved$id), "bol_2020_eh.qs2")
   expect_identical(saved$alias, "dlw")
-  expect_identical(saved$x, data.table::data.table(value = 1L))
+  expect_identical(
+    saved$x,
+    data.table::data.table(weight = 1, welfare = 1, age = 1L)
+  )
 })
 
 test_that("one-survey worker reports a download it could not save", {
   testthat::local_mocked_bindings(
-    dlw_get_gmd = function(...) data.table::data.table(value = 1L),
+    dlw_get_gmd = function(...) {
+      data.table::data.table(weight = 1, welfare = 1, age = 1L)
+    },
     .package = "dlw"
   )
   testthat::local_mocked_bindings(
@@ -587,8 +592,9 @@ test_that("one-survey worker rejects a download that is not a table", {
   result <- .acquire_one_gmd(make_acquisition_candidate(), FALSE)
 
   expect_false(result$success)
-  expect_identical(result$data_available, "No")
-  expect_identical(result$failure$phase, "download")
+  expect_identical(result$data_available, "Revision")
+  expect_identical(result$revision_reason, "not_tabular")
+  expect_identical(result$failure$phase, "content_check")
   expect_identical(result$failure$error_type, "dlw_not_tabular_error")
   expect_identical(saves, 0L)
 })

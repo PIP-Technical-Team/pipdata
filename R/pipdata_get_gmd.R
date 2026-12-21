@@ -168,6 +168,9 @@
   }
 
   canonical <- data.table::as.data.table(data.table::copy(x))
+  if (!"revision_reason" %in% names(canonical)) {
+    canonical[, revision_reason := rep("", .N)]
+  }
   required <- c(
     "Country", "Year", "Survey_acronym", "Vermast", "Veralt", "Module",
     "Collection", "FileName", "Checksum", "Ext"
@@ -570,16 +573,49 @@
       survey_id = survey_id,
       FileName = candidate$FileName[[1L]],
       success = FALSE,
-      data_available = "No",
+      data_available = "Revision",
+      revision_reason = "not_tabular",
       failure = .new_dlw_acquisition_failure(
         survey_id = survey_id,
-        phase = "download",
+        phase = "content_check",
         error_type = "dlw_not_tabular_error",
         condition_msg = paste0(
           "DLW did not return a table for `",
           candidate$FileName[[1L]],
           "`."
         )
+      )
+    ))
+  }
+
+  module <- candidate$Module[[1L]]
+  validations <- if (module %in% .dlw_acquisition_active_modules) {
+    dlw_validation_spec()$modules[[tolower(module)]]$validations
+  }
+  columns <- as.character(names(download))
+  missing_prefixes <- character()
+  for (validation in validations) {
+    if (identical(validation$type, "variable_availability") &&
+        # na.rm: a column without a name matches no prefix.
+        !any(startsWith(columns, validation$prefix), na.rm = TRUE)) {
+      missing_prefixes <- c(missing_prefixes, validation$prefix)
+    }
+  }
+  if (length(missing_prefixes) > 0L) {
+    reason <- paste0(
+      "missing_required_columns: ", paste(missing_prefixes, collapse = ", ")
+    )
+    return(list(
+      survey_id = survey_id,
+      FileName = candidate$FileName[[1L]],
+      success = FALSE,
+      data_available = "Revision",
+      revision_reason = reason,
+      failure = .new_dlw_acquisition_failure(
+        survey_id = survey_id,
+        phase = "content_check",
+        error_type = "dlw_missing_required_columns",
+        condition_msg = reason
       )
     ))
   }
@@ -625,19 +661,9 @@
   expected_survey <- .dlw_survey_id(candidate$FileName[[1L]])
   expected_file <- candidate$FileName[[1L]]
   if (!is.list(x)) {
-    return(list(
-      survey_id = expected_survey,
-      FileName = expected_file,
-      success = FALSE,
-      data_available = "No",
-      failure = .new_dlw_acquisition_failure(
-        survey_id = expected_survey,
-        phase = "download",
-        error_type = "download_result_error",
-        condition_msg = "The acquisition worker returned an invalid result."
-      )
-    ))
+    x <- list()
   }
+  revision_reason <- x$revision_reason %||% ""
   valid_failure <- data.table::is.data.table(x$failure) &&
     identical(
       names(x$failure),
@@ -650,10 +676,14 @@
     identical(x$FileName, expected_file) &&
     is.logical(x$success) && length(x$success) == 1L && !is.na(x$success) &&
     is.character(x$data_available) && length(x$data_available) == 1L &&
-    x$data_available %in% c("Yes", "No") && valid_failure &&
-    identical(x$data_available, if (x$success) "Yes" else "No") &&
+    x$data_available %in% .dlw_acquisition_statuses && valid_failure &&
+    identical(x$success, x$data_available == "Yes") &&
+    is.character(revision_reason) && length(revision_reason) == 1L &&
+    !is.na(revision_reason) &&
+    identical(nzchar(revision_reason), x$data_available == "Revision") &&
     if (x$success) nrow(x$failure) == 0L else nrow(x$failure) == 1L
   if (isTRUE(valid)) {
+    x$revision_reason <- revision_reason
     return(x)
   }
   list(
@@ -661,6 +691,7 @@
     FileName = expected_file,
     success = FALSE,
     data_available = "No",
+    revision_reason = "",
     failure = .new_dlw_acquisition_failure(
       survey_id = expected_survey,
       phase = "download",
@@ -788,7 +819,9 @@
 #' `local_overwrite = TRUE`. Cached or ambiguous multi-file DLW responses are
 #' failures and cannot mark a row available. When `check_missing = TRUE`, current
 #' five-module rows whose durable state is `data_available = "No"` are selected
-#' again. Retry is inventory-driven and at least once.
+#' again. Retry is inventory-driven and at least once. Rows marked
+#' `"Revision"` are never retried: only a new `FileName` or `Checksum` from
+#' DLW selects that file again.
 #'
 #' The intended inventory is assembled even when no download is selected. It
 #' drops obsolete checksums and catalog-deleted rows, retains current successful
@@ -803,7 +836,10 @@
 #' `Survey_acronym`, `Vermast`, `Veralt`, `Collection` and `FileName`
 #' (nonempty character), `Checksum` (character; empty when datalibweb
 #' publishes no checksum for the file), `Module` (one of the seven recognized
-#' modules), `Ext = "dta"`, and `data_available` (`"Yes"` or `"No"`). Server
+#' modules), `Ext = "dta"`, `data_available` (`"Yes"`, `"No"` or
+#' `"Revision"`), and `revision_reason` (character; nonempty exactly when
+#' `data_available = "Revision"`; inventories saved before this column existed
+#' read it as `""`). Server
 #' rows without a supported module or with another file type (documents,
 #' do-files, files with non-standard names) are dropped. Server
 #' columns beyond this schema are retained in deterministic name order. A
@@ -816,6 +852,15 @@
 #' This is the layout that validation and the pipeline load. A file that
 #' cannot be saved is a failure of phase `"save"` and stays `"No"` in the
 #' inventory.
+#'
+#' Before saving, two content checks run. A download that is not a table, or
+#' that lacks a column starting with each `variable_availability` prefix of
+#' its module in `inst/extdata/validation_spec.yml`, is not saved. It is a
+#' failure of phase `"content_check"`, and its row is marked `"Revision"` with
+#' `revision_reason` `"not_tabular"` or
+#' `"missing_required_columns: <prefixes>"`. The mark stays until DLW publishes
+#' a new file name or checksum. Each selected row also gets `change_type`
+#' (`"new"`, `"corrected"` or `"unchanged"`) in the selection result.
 #'
 #' Logging is unconditional. `dlw_acquisition_inf` entries include an attempt
 #' boundary, lifecycle and failure entries, and an exact completion summary.
@@ -1240,7 +1285,11 @@ pipdata_get_gmd <- function(
       other <- data.table::copy(
         prior[!.dlw_normalized_filename(FileName) %in% selected_norm]
       )
-      other[, data_available := NULL]
+      status_columns <- intersect(
+        c("data_available", "revision_reason"),
+        names(other)
+      )
+      other[, (status_columns) := NULL]
       other
     } else {
       server[0L]
@@ -1425,7 +1474,7 @@ pipdata_get_gmd <- function(
         paste0("Could not download `", result$FileName, "`."),
         list(
           error = .logtype_dlw_acquisition,
-          phase = "download",
+          phase = result$failure$phase[[1L]],
           survey = result$survey_id,
           country = candidate$Country[[1L]],
           year = candidate$Year[[1L]],
@@ -1464,6 +1513,12 @@ pipdata_get_gmd <- function(
       `[[`,
       character(1),
       "data_available"
+    ),
+    revision_reason = vapply(
+      worker_results,
+      `[[`,
+      character(1),
+      "revision_reason"
     )
   )
   intended_result <- tryCatch(

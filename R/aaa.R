@@ -158,6 +158,8 @@ data_level_column <- function(lvl) {
 utils::globalVariables(c(
   # data.table NSE column names
   "..key",
+  # acquisition revision mark (M3 step 08)
+  "revision_reason",
   "..keys",
   "..artifact_keys",
   "..aux_columns",

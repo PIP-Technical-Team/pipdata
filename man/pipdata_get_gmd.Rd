@@ -58,7 +58,9 @@ Every selected download is pinned to the catalog's exact \code{FileName} and use
 \code{local_overwrite = TRUE}. Cached or ambiguous multi-file DLW responses are
 failures and cannot mark a row available. When \code{check_missing = TRUE}, current
 five-module rows whose durable state is \code{data_available = "No"} are selected
-again. Retry is inventory-driven and at least once.
+again. Retry is inventory-driven and at least once. Rows marked
+\code{"Revision"} are never retried: only a new \code{FileName} or \code{Checksum} from
+DLW selects that file again.
 
 The intended inventory is assembled even when no download is selected. It
 drops obsolete checksums and catalog-deleted rows, retains current successful
@@ -73,7 +75,10 @@ The persisted acquisition inventory has required columns \code{Country}
 \code{Survey_acronym}, \code{Vermast}, \code{Veralt}, \code{Collection} and \code{FileName}
 (nonempty character), \code{Checksum} (character; empty when datalibweb
 publishes no checksum for the file), \code{Module} (one of the seven recognized
-modules), \code{Ext = "dta"}, and \code{data_available} (\code{"Yes"} or \code{"No"}). Server
+modules), \code{Ext = "dta"}, \code{data_available} (\code{"Yes"}, \code{"No"} or
+\code{"Revision"}), and \code{revision_reason} (character; nonempty exactly when
+\code{data_available = "Revision"}; inventories saved before this column existed
+read it as \code{""}). Server
 rows without a supported module or with another file type (documents,
 do-files, files with non-standard names) are dropped. Server
 columns beyond this schema are retained in deterministic name order. A
@@ -86,6 +91,15 @@ pipdata through \code{\link[pipload:pip_write]{pipload::pip_write()}} in the sta
 This is the layout that validation and the pipeline load. A file that
 cannot be saved is a failure of phase \code{"save"} and stays \code{"No"} in the
 inventory.
+
+Before saving, two content checks run. A download that is not a table, or
+that lacks a column starting with each \code{variable_availability} prefix of
+its module in \code{inst/extdata/validation_spec.yml}, is not saved. It is a
+failure of phase \code{"content_check"}, and its row is marked \code{"Revision"} with
+\code{revision_reason} \code{"not_tabular"} or
+\code{"missing_required_columns: <prefixes>"}. The mark stays until DLW publishes
+a new file name or checksum. Each selected row also gets \code{change_type}
+(\code{"new"}, \code{"corrected"} or \code{"unchanged"}) in the selection result.
 
 Logging is unconditional. \code{dlw_acquisition_inf} entries include an attempt
 boundary, lifecycle and failure entries, and an exact completion summary.

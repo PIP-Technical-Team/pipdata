@@ -202,13 +202,18 @@ test_that("acquisition reconciles persistence results without a version", {
     .package = "pipfun"
   )
   testthat::local_mocked_bindings(
-    dlw_get_gmd = function(...) data.table::data.table(value = 1L),
+    # Required ALL columns, so the content check lets the survey be saved.
+    dlw_get_gmd = function(...) {
+      data.table::data.table(weight = 1, welfare = 1, age = 1L)
+    },
     .package = "dlw"
   )
+  survey_saves <- 0L
   testthat::local_mocked_bindings(
     # The downloaded survey is saved; the inventory save returns no version.
     pip_write = function(x, id, alias, ...) {
       if (identical(alias, "dlw")) {
+        survey_saves <<- survey_saves + 1L
         return(list(version_id = "survey-v1"))
       }
       list(version_id = NULL, skipped = FALSE)
@@ -217,6 +222,7 @@ test_that("acquisition reconciles persistence results without a version", {
   )
 
   result <- pipdata_get_gmd(verbose = FALSE)
+  expect_identical(survey_saves, 1L)
   expect_identical(result$outcome, "failed")
   expect_identical(result$artifacts$inventory$success, FALSE)
   expect_identical(result$artifacts$inventory$reconciled, TRUE)

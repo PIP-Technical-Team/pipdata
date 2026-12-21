@@ -6,6 +6,8 @@
   "GPWG", "GROUP", "BIN", "HIST", "ALL"
 )
 
+.dlw_acquisition_statuses <- c("Yes", "No", "Revision")
+
 .dlw_acquisition_catalog_columns <- c(
   "Country", "Year", "Survey_acronym", "Vermast", "Veralt", "Module",
   "Collection", "FileName", "Checksum", "Ext"
@@ -164,11 +166,26 @@
       "Acquisition catalog `FileName` values must be `.dta` files."
     )
   }
-  if (identical(source, "local") &&
-      any(!catalog$data_available %in% c("Yes", "No"))) {
-    .abort_dlw_acquisition_schema(
-      "Local acquisition availability must be `Yes` or `No`."
-    )
+  if (identical(source, "local")) {
+    if (any(!catalog$data_available %in% .dlw_acquisition_statuses)) {
+      .abort_dlw_acquisition_schema(
+        "Local acquisition availability must be `Yes`, `No` or `Revision`."
+      )
+    }
+    if (!"revision_reason" %in% names(catalog)) {
+      catalog[, revision_reason := rep("", .N)]
+    }
+    catalog[, revision_reason := normalize_character(
+      revision_reason,
+      "revision_reason"
+    )]
+    if (anyNA(catalog$revision_reason) ||
+        any(nzchar(catalog$revision_reason) !=
+            (catalog$data_available == "Revision"))) {
+      .abort_dlw_acquisition_schema(
+        "Local acquisition rows require a reason exactly when marked Revision."
+      )
+    }
   }
 
   catalog <- unique(catalog)
@@ -254,24 +271,29 @@
     )
   }
 
+  server_filename <- .dlw_normalized_filename(server$FileName)
+  prior_filename <- .dlw_normalized_filename(prior$FileName)
   server_key <- paste(
-    .dlw_normalized_filename(server$FileName),
+    server_filename,
     server$Checksum,
     sep = "\r"
   )
   prior_key <- paste(
-    .dlw_normalized_filename(prior$FileName),
+    prior_filename,
     prior$Checksum,
     sep = "\r"
   )
   prior_index <- match(server_key, prior_key)
   prior_status <- prior$data_available[prior_index]
-  selected <- server$Module %in% modules & (
-    is.na(prior_index) |
-      (identical(check_missing, TRUE) & prior_status == "No")
-  )
+  new_key <- is.na(prior_index)
+  # Only "No" is retryable for an existing key. "Revision" needs a new key.
+  retry <- check_missing & prior_status %in% "No"
+  selected <- server$Module %in% modules & (new_key | retry)
+  change_type <- rep("unchanged", nrow(server))
+  change_type[new_key] <- "corrected"
+  change_type[!server_filename %in% prior_filename] <- "new"
   candidates <- data.table::copy(server[selected])
-  candidates[, data_available := "No"]
+  candidates[, `:=`(data_available = "No", change_type = change_type[selected])]
   .normalize_dlw_acquisition_catalog(candidates, source = "local")
 }
 
@@ -287,13 +309,19 @@
   }
   prior <- .normalize_dlw_acquisition_catalog(prior, source = "local")
   worker_results <- data.table::as.data.table(data.table::copy(worker_results))
-  required_worker_columns <- c("FileName", "data_available")
+  if (!"revision_reason" %in% names(worker_results)) {
+    worker_results[, revision_reason := rep("", .N)]
+  }
+  required_worker_columns <- c("FileName", "data_available", "revision_reason")
   if (!all(required_worker_columns %in% names(worker_results)) ||
       !is.character(worker_results$FileName) ||
       !is.character(worker_results$data_available) ||
+      !is.character(worker_results$revision_reason) ||
       anyNA(worker_results[, required_worker_columns, with = FALSE]) ||
       any(!nzchar(worker_results$FileName)) ||
-      any(!worker_results$data_available %in% c("Yes", "No"))) {
+      any(!worker_results$data_available %in% .dlw_acquisition_statuses) ||
+      any(nzchar(worker_results$revision_reason) !=
+          (worker_results$data_available == "Revision"))) {
     .abort_dlw_acquisition_schema(
       "Acquisition worker results have an invalid merge schema."
     )
@@ -317,21 +345,31 @@
   )
   prior_index <- match(server_key, prior_key)
   prior_status <- prior$data_available[prior_index]
-  result_status <- rep("No", nrow(server))
-  result_status[!is.na(prior_index) & prior_status == "Yes"] <- "Yes"
-
   worker_index <- match(
     .dlw_normalized_filename(server$FileName),
     worker_filename
   )
-  attempted <- !is.na(worker_index)
-  result_status[attempted] <- worker_results$data_available[worker_index[attempted]]
+
+  # A revision belongs to the same filename and checksum that failed.
+  inherited <- !is.na(prior_index)
+  result_status <- rep("No", nrow(server))
+  result_reason <- rep("", nrow(server))
+  result_status[inherited] <- prior_status[inherited]
+  result_reason[inherited] <- prior$revision_reason[prior_index[inherited]]
+  attempted <- !is.na(worker_index) & result_status != "Revision"
+  result_status[attempted] <-
+    worker_results$data_available[worker_index[attempted]]
+  result_reason[attempted] <-
+    worker_results$revision_reason[worker_index[attempted]]
 
   active <- server$Module %in% .dlw_acquisition_active_modules
   compatible <- server$Module %in% c("ASPIRE", "L") &
     !is.na(prior_index) & prior_status == "Yes"
   intended <- data.table::copy(server[active | compatible])
-  intended[, data_available := result_status[active | compatible]]
+  intended[, `:=`(
+    data_available = result_status[active | compatible],
+    revision_reason = result_reason[active | compatible]
+  )]
   .normalize_dlw_acquisition_catalog(intended, source = "local")
 }
 
@@ -991,6 +1029,8 @@ dlw_gmd_match <- \() {
 #' Candidate comparison recognizes all seven catalog/validation modules. New
 #' current rows are returned, and current rows recorded as
 #' `data_available = "No"` are also returned when `check_missing = TRUE`.
+#' Rows marked `"Revision"` are not returned until DLW publishes a new file
+#' name or checksum.
 #' `pipdata_get_gmd()` applies the narrower five-module download policy.
 #'
 #' When `update_inventory = TRUE`, the default inventory is reconciled to the

@@ -20,6 +20,8 @@ A \code{data.table} with new or unresolved current GMD datasets.
 Candidate comparison recognizes all seven catalog/validation modules. New
 current rows are returned, and current rows recorded as
 \code{data_available = "No"} are also returned when \code{check_missing = TRUE}.
+Rows marked \code{"Revision"} are not returned until DLW publishes a new file
+name or checksum.
 \code{pipdata_get_gmd()} applies the narrower five-module download policy.
 }
 \details{
