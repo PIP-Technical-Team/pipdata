@@ -2091,6 +2091,48 @@ test_that("a survey not validated now stays untouched through a real run", {
   )
 })
 
+test_that("a partial run leaves code changes pending for other countries", {
+  changes <- c(
+    pd_execute_clean = "clean",
+    pd_execute_metadata = "metadata",
+    pd_execute_deflate = "deflate",
+    recode_spec.yml = "clean"
+  )
+  for (component in names(changes)) {
+    target <- changes[[component]]
+    for (selection in list("PER", NULL)) {
+      info <- paste(component, if (is.null(selection)) "all" else "PER")
+      fixture <- c4_pipeline_fixture()
+      peru <- if (target == "clean") {
+        fixture$inv[country_code == "PER", survey_id]
+      } else {
+        fixture$master[country_code == "PER", pip_id]
+      }
+      c4_pipeline_change_code(
+        fixture, target, component, paste0(target, "-code-v2")
+      )
+      colombia <- c4_pipeline_run(fixture, countries = "COL")
+      expect_identical(colombia$result$status, "success", info = info)
+
+      # Colombia has already updated the shared component list. Only Peru
+      # still has a file built with the old code, even when all are selected.
+      run <- c4_pipeline_run(fixture, countries = selection)
+      expect_identical(run$counters$workers[[target]], peru, info = info)
+      units <- c4_pipeline_units(run$result)
+      expect_identical(
+        units[stage == target & entity_id == peru, reason_codes],
+        list(paste0(target, "_code_changed")), info = info
+      )
+
+      rerun <- c4_pipeline_run(fixture)
+      expect_identical(rerun$result$status, "cached", info = info)
+      expect_true(all(c4_pipeline_units(rerun$result)$status == "cached"),
+                  info = info)
+      expect_true(all(rerun$counters$writes == 0L), info = info)
+    }
+  }
+})
+
 test_that("a country choice processes that country and leaves the others as they are", {
   fixture <- c4_pipeline_fixture()
   c4_pipeline_change_aux(fixture, "cpi", function(cpi) {

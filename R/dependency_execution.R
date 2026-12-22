@@ -981,6 +981,12 @@ pd_snapshot_facts <- function(snapshot, manifest) {
       }
     }
 
+    # A partial run can replace the stage components for other files.
+    # Only this file's record tells us whether its code changed.
+    if (identical(prior_record$code_hash[[1L]], row$code_hash[[1L]])) {
+      next
+    }
+
     # The rows are chosen by position. `table[stage == x]` would leave a
     # search index on the stored table, and pd_revalidate_snapshot() compares
     # the snapshot's fingerprints exactly: with an index on them, a run that
@@ -1013,9 +1019,8 @@ pd_snapshot_facts <- function(snapshot, manifest) {
           changed_components$hash_old[[j]], changed_components$hash_new[[j]]
         )
       }
-    } else if (!identical(
-      prior_record$code_hash[[1L]], row$code_hash[[1L]]
-    )) {
+    }
+    if (!nrow(old_components) || !nrow(changed_components)) {
       add_fact(
         row, stage_code_reason(row$stage[[1L]]), "code",
         prior_record$code_hash[[1L]], row$code_hash[[1L]]
