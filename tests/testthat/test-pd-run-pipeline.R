@@ -1654,29 +1654,29 @@ test_that("recoverable stage failures retry before descendants on fresh calls", 
 })
 
 test_that("several cleaned surveys are recorded with one checkpoint", {
-  one_by_one <- c4_pipeline_fixture()
-  together <- c4_pipeline_fixture()
-  for (fixture in list(one_by_one, together)) {
+  # One made-up release at a time: they share the folder of the run's record.
+  clean_all <- function(checkpoint_size) {
+    fixture <- c4_pipeline_fixture()
     c4_pipeline_change_code(fixture, "clean", "pd_execute_clean", "clean-v2")
+    run <- c4_pipeline_run(fixture, checkpoint_size = checkpoint_size)
+    pointers <- c(
+      "survey_id", "pip_id", "content_hash_data", "content_hash_metadata",
+      "content_hash_deflated", "deflated"
+    )
+    clean <- run$result$stage_results$clean
+    list(
+      checkpoints = length(clean$provenance$checkpoint_generations),
+      units = c4_pipeline_units(run$result)[, .(stage, entity_id, status)],
+      master = as.list(fixture$master[, ..pointers])
+    )
   }
-  slow <- c4_pipeline_run(one_by_one, checkpoint_size = 1L)
-  fast <- c4_pipeline_run(together, checkpoint_size = 25L)
+  one_by_one <- clean_all(1L)
+  together <- clean_all(25L)
 
-  expect_length(
-    fast$result$stage_results$clean$provenance$checkpoint_generations, 1L
-  )
-  expect_identical(
-    c4_pipeline_units(fast$result)[, .(stage, entity_id, status)],
-    c4_pipeline_units(slow$result)[, .(stage, entity_id, status)]
-  )
-  pointers <- c(
-    "survey_id", "pip_id", "content_hash_data", "content_hash_metadata",
-    "content_hash_deflated", "deflated"
-  )
-  expect_identical(
-    as.list(together$master[, ..pointers]),
-    as.list(one_by_one$master[, ..pointers])
-  )
+  expect_gt(one_by_one$checkpoints, 1L)
+  expect_identical(together$checkpoints, 1L)
+  expect_identical(together$units, one_by_one$units)
+  expect_identical(together$master, one_by_one$master)
 })
 
 test_that("a survey without a CPI value fails alone and the others go on", {
