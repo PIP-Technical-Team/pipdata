@@ -203,3 +203,31 @@ test_that("dlw_clean.pipmd() refuses welfare that is empty or non-finite after t
     class = "pipdata_clean_validation_error"
   )
 })
+
+# ── weight: rows without a weight are dropped like the rows without welfare ──
+
+test_that("dlw_clean.pipmd() drops the rows without a weight and keeps the rest", {
+  testthat::local_mocked_bindings(
+    apply_recode_spec = function(dt, ...) dt,
+    .package = "pipdata"
+  )
+  dt <- make_pipmd(
+    welfare = c(730, NA_real_, 365, 1095),
+    weight  = c(10, NA_real_, 30, NA_real_)
+  )
+
+  result <- dlw_clean(dt, verbose = FALSE)
+
+  expect_equal(result$welfare, c(1, 2))
+  expect_equal(result$weight, c(30, 10))
+})
+
+test_that("format_wgt() refuses weights that are negative, infinite or all missing", {
+  bad_weights <- list(c(1, -1), c(1, Inf), c(NA_real_, NA_real_), c(0, 0))
+  for (weight in bad_weights) {
+    expect_error(
+      pipdata:::format_wgt(make_pipmd(welfare = c(1, 2), weight = weight)),
+      class = "pipdata_clean_validation_error"
+    )
+  }
+})

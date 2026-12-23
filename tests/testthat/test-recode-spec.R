@@ -178,6 +178,16 @@ test_that("shift_subnatid() shifts existing subnatidN columns up by one", {
   expect_false("subnatid" %in% names(dt))
 })
 
+test_that("shift_subnatid() leaves a subnatid0 column as it is", {
+  dt <- data.table::data.table(subnatid0 = "z", subnatid = "a")
+  pipdata:::shift_subnatid(dt)
+  expect_named(dt, c("subnatid0", "subnatid1"))
+
+  dt <- data.table::data.table(subnatid0 = "z", subnatid = "a", subnatid1 = "b")
+  pipdata:::shift_subnatid(dt)
+  expect_named(dt, c("subnatid0", "subnatid1", "subnatid2"))
+})
+
 test_that("shift_subnatid() is a no-op when no plain subnatid column exists", {
   dt <- data.table::data.table(subnatid1 = "a", x = 1)
   nms_before <- names(dt)

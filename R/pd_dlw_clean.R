@@ -79,7 +79,8 @@ dlw_clean.pipmd <- function(df, verbose = getOption("pipdata.verbose", TRUE),
   # Spec lives in inst/extdata/recode_spec.yml; auto-synced to stamp on change
   md <- apply_recode_spec(md, verbose = verbose, recode_spec = recode_spec)
 
-  # Drops the rows with a missing or negative welfare value
+  # Drops the rows with a missing or negative welfare value, and the rows
+  # without a positive weight
   md <- wbpip_clean(md)
 
   # Welfare is checked here, after the drop, so that a survey with a few
@@ -170,10 +171,14 @@ format_wgt <- function(dt) {
       }
 
       dt[, weight := as.double(weight)]
-      if (!nrow(dt) || !all(is.finite(dt$weight)) ||
-          any(dt$weight < 0) || sum(dt$weight) <= 0) {
+
+      # Rows without a weight are dropped later by wbpip_clean(), like the
+      # rows without welfare, so only the weights that are there are checked.
+      given <- dt$weight[!is.na(dt$weight)]
+      if (!length(given) || !all(is.finite(given)) ||
+          any(given < 0) || sum(given) <= 0) {
         rlang::abort(
-          "Formatted weight column contains missing, non-finite, negative, or non-positive-sum values.",
+          "Formatted weight column contains non-finite, negative, or non-positive-sum values.",
           class = c("pipdata_clean_validation_error", "piperr")
         )
       }

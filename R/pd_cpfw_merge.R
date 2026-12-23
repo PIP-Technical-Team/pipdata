@@ -30,6 +30,7 @@ pd_cpfw_merge <- function(dt, pfw) {
   ## PFW for specific country --------
 
   cpfw <- get_country_pfw(dt, pfw)
+  pd_check_file_year(dt, cpfw)
 
   #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   ## Split data.table for alternative welfare --------
@@ -50,6 +51,52 @@ pd_cpfw_merge <- function(dt, pfw) {
   #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   return(lfs)
 
+}
+
+#' Check that the year inside a survey file belongs to that survey
+#'
+#' PFW is the source of truth for the years of a survey. The file may carry
+#' the year in its name, or a year PFW gives for the survey: the welfare year
+#' (`survey_year`, a fraction such as 2011.5 when the survey covers two
+#' calendar years) or the reporting year. The EU-SILC files from 2021 on carry
+#' the income year, one year before the year in their name.
+#'
+#' @param dt data.table with the survey data and its `surveyid_year`
+#'   attribute. Nothing is checked when it has no `year` column.
+#' @param cpfw list of the survey's PFW rows, as given by [get_country_pfw()]
+#'
+#' @return `dt`, invisibly. Aborts with class `c("piperr", "yr_wrng")` when the
+#'   file carries any other year.
+#' @keywords internal
+pd_check_file_year <- function(dt, cpfw) {
+  if (!"year" %in% names(dt)) {
+    return(invisible(dt))
+  }
+
+  file_years <- collapse::funique(as.numeric(dt$year))
+  file_years <- file_years[!is.na(file_years)]
+
+  pfw_years <- unlist(lapply(cpfw, function(survey) {
+    c(survey[["survey_year"]], survey[["reporting_year"]])
+  }))
+  pfw_years <- as.numeric(pfw_years)
+  survey_years <- unique(c(
+    as.numeric(attr(dt, "surveyid_year")), floor(pfw_years), ceiling(pfw_years)
+  ))
+  survey_years <- survey_years[!is.na(survey_years)]
+
+  wrong_years <- setdiff(file_years, survey_years)
+  if (length(wrong_years)) {
+    rlang::abort(
+      paste0(
+        "The survey file carries the year ", toString(wrong_years),
+        ", but PFW and the survey ID give ", toString(sort(survey_years)), "."
+      ),
+      class = c("piperr", "yr_wrng")
+    )
+  }
+
+  return(invisible(dt))
 }
 
 #' Merge country/survey PFW with dataliweb survey data

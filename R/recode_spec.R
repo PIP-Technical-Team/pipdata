@@ -348,7 +348,8 @@ recode_indicator <- function(dt, var_name, source_col, match_values) {
 shift_subnatid <- function(dt) {
   if (!"subnatid" %in% colnames(dt)) return(invisible(dt))
 
-  subnatid_cols <- grep("^subnatid[0-9]+$", colnames(dt), value = TRUE)
+  # A `subnatid0`, a level above the first one, keeps its name.
+  subnatid_cols <- grep("^subnatid[1-9][0-9]*$", colnames(dt), value = TRUE)
 
   if (length(subnatid_cols) > 0L) {
     nums    <- as.integer(gsub("subnatid", "", subnatid_cols))

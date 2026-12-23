@@ -179,23 +179,6 @@ survey_id_to_attr <- function(dt, survey_id) {
     attr(dt, "gd_type") <- collapse::funique(dt$gd_type)
   }
 
-  # Check year and surveyid_year is the same
-
-  if ("year" %in% names(dt)) {
-    year <- unique(dt$year)
-    year <- purrr::discard(year, is.na)
-    surveyid_year <- attributes(dt)$surveyid_year
-
-    if (surveyid_year != year) {
-      rlang::abort(
-        "Year variables in DLW survey different from survey_id year in inventory.
-                     {cli::col_blue('Surveyid_year added to attributes')}",
-        class = c("piperr", "yr_wrng"),
-        use_cli_format = TRUE
-      )
-    }
-  }
-
   # # Remove variables
 
   # fnames <- c(
