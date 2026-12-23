@@ -42,6 +42,10 @@
 #' at the clean worker boundary so invalid or unvalidated surveys cannot create
 #' cleaning, metadata, or deflation actions.
 #'
+#' When cleaning fails, the release and master inventories stop referring
+#' to earlier outputs for that country, year, survey acronym and module,
+#' across welfare types. Saved files and their history remain available.
+#'
 #' **Logging**: This function writes `process_summary_inf` and `null_svys_inf` entries
 #' to the `"pipdata_log"`, summarizing totals and failed surveys. Additional entries for
 #' auxiliary file changes and inventory verification are emitted by [valid_dlw_load()]
@@ -195,7 +199,13 @@ pd_invalidate_failed_action <- function(master, action, emit_log = TRUE) {
   out <- data.table::copy(data.table::as.data.table(master))
   stage <- action$stage[[1L]]
   ids <- if (stage == "clean") {
-    out[survey_id == action$survey_id[[1L]], which = TRUE]
+    # The first three parts and the module identify the file across DLW
+    # versions. A replacement may no longer list both welfare types.
+    file_key <- function(id) {
+      survey <- sub("^([^_]+_[^_]+_[^_]+)_.*$", "\\1", toupper(id))
+      paste(survey, pd_survey_module(id), sep = "_")
+    }
+    which(file_key(out$survey_id) == file_key(action$survey_id[[1L]]))
   } else out[pip_id == action$pip_id[[1L]], which = TRUE]
   columns <- switch(stage,
     clean = c("version_id_data", "content_hash_data", "version_id_metadata",

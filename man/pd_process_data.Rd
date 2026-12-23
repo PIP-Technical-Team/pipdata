@@ -68,6 +68,10 @@ rows and execution-failure control rows are excluded before planning and again
 at the clean worker boundary so invalid or unvalidated surveys cannot create
 cleaning, metadata, or deflation actions.
 
+When cleaning fails, the release and master inventories stop referring
+to earlier outputs for that country, year, survey acronym and module,
+across welfare types. Saved files and their history remain available.
+
 \strong{Logging}: This function writes \code{process_summary_inf} and \code{null_svys_inf} entries
 to the \code{"pipdata_log"}, summarizing totals and failed surveys. Additional entries for
 auxiliary file changes and inventory verification are emitted by \code{\link[=valid_dlw_load]{valid_dlw_load()}}
