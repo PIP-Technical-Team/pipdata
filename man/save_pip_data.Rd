@@ -31,8 +31,9 @@ returned here.
 \description{
 Iterates over a named list of cleaned \code{data.table} objects and writes
 each one to the PIP storage backend via \code{\link[pipload:pip_write]{pipload::pip_write()}}.
-Errors during individual saves are caught, logged, and returned as
-\code{NULL} so that remaining surveys can continue.
+A save must return a version or explicitly skip an unchanged file.
+A returned or thrown error is logged and gives \code{NULL} for that file so
+the remaining surveys can continue.
 }
 \details{
 Artifacts are written largest-first (by \code{object.size()}) so that the

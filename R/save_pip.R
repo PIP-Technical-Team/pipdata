@@ -2,8 +2,9 @@
 #'
 #' Iterates over a named list of cleaned `data.table` objects and writes
 #' each one to the PIP storage backend via [pipload::pip_write()].
-#' Errors during individual saves are caught, logged, and returned as
-#' `NULL` so that remaining surveys can continue.
+#' A save must return a version or explicitly skip an unchanged file.
+#' A returned or thrown error is logged and gives `NULL` for that file so
+#' the remaining surveys can continue.
 #'
 #' @param data A named list of `data.table` objects to save. Names
 #'   are used as the `id` argument to [pipload::pip_write()].
@@ -57,7 +58,7 @@ save_pip_data <- function(
         }
 
         # Save data (version metadata is persisted to stamp catalog)
-        pipload::pip_write(x = data[[y]], id = y, alias = alias, verbose = verbose)
+        pd_write_pip(data[[y]], y, alias, verbose)
 
         list(pip_id = y, success = TRUE)
       },
@@ -162,11 +163,27 @@ pd_log_replay <- function(rows) {
   invisible(NULL)
 }
 
+# A failed write can leave an older version with exactly the same contents.
+# Decide whether stamp accepted the write before consulting that history.
+pd_write_pip <- function(x, id, alias, verbose) {
+  result <- pipload::pip_write(x = x, id = id, alias = alias, verbose = verbose)
+  if (!is.null(result$error)) {
+    rlang::abort(result$error)
+  }
+  version <- result$version_id
+  if (!isTRUE(result$skipped) &&
+      (!is.character(version) || length(version) != 1L ||
+       is.na(version) || !nzchar(trimws(version)))) {
+    rlang::abort("Stamp returned neither a saved version nor an explicit skip.")
+  }
+  return(result)
+}
+
 pd_save_receipt <- function(x, id, alias, verbose = FALSE, lease = NULL) {
   if (!is.null(lease)) pd_lease_assert(lease)
   attempted_hash <- stamp::st_hash_obj(x)
   result <- tryCatch(
-    pipload::pip_write(x = x, id = id, alias = alias, verbose = verbose),
+    pd_write_pip(x, id, alias, verbose),
     error = function(e) e
   )
   if (inherits(result, "error")) {
@@ -178,7 +195,7 @@ pd_save_receipt <- function(x, id, alias, verbose = FALSE, lease = NULL) {
   path <- result$path %||% NA_character_
   version_id <- result$version_id %||% NA_character_
   content_hash <- result$metadata$content_hash %||% NA_character_
-  skipped <- isTRUE(result$skipped) || is.na(version_id) || !nzchar(version_id)
+  skipped <- isTRUE(result$skipped)
   versions <- if (!is.na(path) && nzchar(path)) {
     tryCatch(stamp::st_versions(path, alias = alias), error = function(e) NULL)
   } else NULL
@@ -200,14 +217,14 @@ pd_save_receipt <- function(x, id, alias, verbose = FALSE, lease = NULL) {
     is.character(version_id) && length(version_id) == 1L && nzchar(version_id) &&
     identical(content_hash, attempted_hash) && exact
   saved <- if (isTRUE(success)) versions[which(exact_rows)]
-  # stamp returns the reason of a failed save in `error`; keep it
-  failure <- result$error %||% "Stamp receipt verification failed."
   list(alias = alias, artifact = id, path = path, version_id = version_id,
        content_hash = content_hash,
        size_bytes = saved$size_bytes %||% NA_real_,
        created_at = saved$created_at %||% NA_character_,
        skipped = skipped, success = success,
-       error = if (isTRUE(success)) NA_character_ else failure)
+       error = if (isTRUE(success)) NA_character_ else {
+         "Stamp receipt verification failed."
+       })
 }
 
 # Message of a failed save: the fixed text, then the reasons the saves gave.
