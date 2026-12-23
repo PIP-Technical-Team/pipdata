@@ -129,11 +129,35 @@ test_that("synthetic data far from the gdm mean are refused", {
   )
   expect_error(
     pd_check_synth_area(
-      data.table::data.table(welfare = c(0, 4), weight = 1),
-      2, "national", "X"
+      data.table::data.table(welfare = c(NA, 4), weight = 1),
+      4, "national", "X"
     ),
     class = "pipdata_clean_validation_error"
   )
+})
+
+test_that("negative incomes of a very unequal survey stay as zero", {
+  # The curve fitted to a very unequal survey can start below zero. The mean
+  # is still the gdm mean, and deflation raises the zeros to the minimum.
+  daily_mean <- 300 * 12 / 365
+  local_mocked_bindings(
+    sd_create_synth_vector = function(...) {
+      data.table::data.table(
+        welfare = c(-0.001, 0.001, 1.5 * daily_mean, 1.5 * daily_mean),
+        weight = c(1, 1, 1, 1)
+      )[, welfare := welfare * daily_mean / mean(welfare)]
+    },
+    .package = "wbpip"
+  )
+  clean <- list(CHN_2016_CNIHS_CON_GROUP = synth_test_group_table())
+
+  out <- pd_synth_group_files(clean, synth_test_gdm())
+  synth <- out$CHN_2016_CNIHS_CON_GROUP
+
+  expect_identical(nrow(synth), 4L)
+  expect_identical(synth$welfare[1], 0)
+  expect_true(all(synth$welfare[-1] > 0))
+  expect_no_error(pd_validate_clean_output(out))
 })
 
 test_that("the clean step records a GROUP survey without gdm mean and returns", {
