@@ -244,6 +244,15 @@ pd_run_deflate_stage_prepared <- function(
     pending_started <- list()
     active_id <- NULL
     active_started <- NULL
+    record_failures <- function(failed) {
+      persisted <- pd_persist_failed_invalidation(
+        execution, master, data.table::rbindlist(failed, fill = TRUE),
+        writer("pip_inv", "pip_release_inventory"),
+        writer("pip_master", "pip_master_inventory")
+      )
+      master <<- persisted$candidate
+      execution <<- persisted$execution
+    }
     run <- function() pd_run_checkpoint_batches(
       action_rows,
       prepare = function(action) {
@@ -275,14 +284,8 @@ pd_run_deflate_stage_prepared <- function(
           outcome$units <<- rbind(outcome$units, outcome_units)
           outcome$errors[[length(outcome$errors) + 1L]] <<- outcome_record
           pd_log_stage_condition(run_id, outcome_record)
-          persisted <- pd_persist_failed_invalidation(
-            execution, master, action,
-            writer("pip_inv", "pip_release_inventory"),
-            writer("pip_master", "pip_master_inventory")
-          )
-          master <<- persisted$candidate
-          execution <<- persisted$execution
           if (identical(options$entity_error_policy, "abort")) {
+            record_failures(list(action))
             rlang::cnd_signal(outcome_record)
           }
         }
@@ -319,7 +322,8 @@ pd_run_deflate_stage_prepared <- function(
           execution <<- checkpoint_callback(execution, master)
         }
       }, checkpoint_n = options$checkpoint_size,
-      checkpoint_seconds = options$checkpoint_seconds
+      checkpoint_seconds = options$checkpoint_seconds,
+      record_failures = record_failures
     )
     caught <- tryCatch({ run(); NULL }, error = function(cnd) cnd)
     if (!is.null(caught)) {
@@ -388,6 +392,10 @@ pd_log_stage_condition <- function(run_id, record) {
   } else {
     record$pip_id
   }
+  # A long run shows each failure when it happens, not only at its end.
+  if (isTRUE(getOption("pipdata.verbose", default = TRUE))) {
+    message("Failed (", record$stage, ") ", survey, ": ", record$message)
+  }
   tryCatch(
     pipfun::log_add(
       event = "error", message = record$message, name = "pipdata_log",
@@ -428,14 +436,19 @@ pd_log_deflate_summary <- function(result) {
   invisible(result)
 }
 
+# Take the outputs of failed actions (one or more rows of one step) out of the
+# shared lists, with one write of each list.
 pd_persist_failed_invalidation <- function(execution, master, action,
                                            release_writer, master_writer) {
   execution <- pd_refreeze_failed_outputs(execution, action)
   invalidate <- pd_invalidate_failed_action
-  candidate <- if ("emit_log" %in% names(formals(invalidate))) {
-    invalidate(master, action, emit_log = FALSE)
-  } else {
-    invalidate(master, action)
+  candidate <- master
+  for (i in seq_len(nrow(action))) {
+    candidate <- if ("emit_log" %in% names(formals(invalidate))) {
+      invalidate(candidate, action[i], emit_log = FALSE)
+    } else {
+      invalidate(candidate, action[i])
+    }
   }
   # The shared list did not point to an output of this action: there is
   # nothing to take back, so nothing is written.

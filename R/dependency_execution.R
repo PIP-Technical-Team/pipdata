@@ -1174,7 +1174,7 @@ pd_advance_execution_state <- function(execution, master, receipts) {
   return(execution)
 }
 
-# The state to compare with after an action failed.
+# The state to compare with after actions of one step failed (one row each).
 #
 # A save can fail after the file was written. The store then shows a file
 # that this run knows and did not record, and the next full check would take
@@ -1186,7 +1186,7 @@ pd_refreeze_failed_outputs <- function(execution, action) {
   artifacts <- if (identical(stage, "clean")) {
     as.character(unlist(action$expected_pip_ids))
   } else {
-    as.character(action$pip_id[[1L]])
+    as.character(action$pip_id)
   }
   artifacts <- toupper(artifacts[!is.na(artifacts)])
   stores <- switch(
@@ -1410,12 +1410,16 @@ pd_assert_write_allowed <- function(
 # workers, copies of this session run `prepare()` for a group of surveys at
 # once and this session, alone, writes the lists of files. With one worker,
 # `prepare()` runs when `worker()` first uses its result.
+#
+# `record_failures(units)` takes the surveys of the group that failed out of
+# the shared lists: once per group, because each time rewrites both lists.
 pd_run_checkpoint_batches <- function(units, worker, checkpoint,
                                       checkpoint_n = getOption("pipdata.manifest_checkpoint_n", 25L),
                                       checkpoint_seconds = getOption("pipdata.manifest_checkpoint_seconds", 60),
                                       clock = Sys.time,
                                       prepare = NULL,
-                                      workers = pd_workers()) {
+                                      workers = pd_workers(),
+                                      record_failures = NULL) {
   has_current_action <- vapply(units, function(unit) {
     action <- if (is.data.frame(unit) && "action" %in% names(unit)) {
       unit$action
@@ -1440,13 +1444,19 @@ pd_run_checkpoint_batches <- function(units, worker, checkpoint,
         group, prepare, workers, .PD_SURVEY_STORES
       )
       pending <- list()
+      failed <- list()
       for (i in seq_along(group)) {
         result <- worker(
           group[[i]], pd_prepared_result(prepared[[i]], group[[i]])
         )
         if (!is.null(result) && isTRUE(result$success)) {
           pending[[length(pending) + 1L]] <- result
+        } else {
+          failed[[length(failed) + 1L]] <- group[[i]]
         }
+      }
+      if (length(failed) && !is.null(record_failures)) {
+        record_failures(failed)
       }
       if (length(pending)) {
         checkpoint(pending)
@@ -1456,22 +1466,37 @@ pd_run_checkpoint_batches <- function(units, worker, checkpoint,
   }
 
   pending <- list()
+  failed <- list()
   last <- clock()
+  record_group <- function() {
+    if (length(failed) && !is.null(record_failures)) {
+      record_failures(failed)
+    }
+    if (length(pending)) {
+      checkpoint(pending)
+    }
+    pending <<- list()
+    failed <<- list()
+  }
   for (i in seq_along(units)) {
     result <- if (is.null(prepare)) {
       worker(units[[i]])
     } else {
       worker(units[[i]], prepare(units[[i]]))
     }
-    if (!is.null(result) && isTRUE(result$success)) pending[[length(pending) + 1L]] <- result
+    if (!is.null(result) && isTRUE(result$success)) {
+      pending[[length(pending) + 1L]] <- result
+    } else {
+      failed[[length(failed) + 1L]] <- units[[i]]
+    }
     elapsed <- as.numeric(difftime(clock(), last, units = "secs"))
+    waiting <- length(pending) + length(failed)
     if (length(pending) &&
-        (length(pending) >= checkpoint_n || elapsed >= checkpoint_seconds)) {
-      checkpoint(pending)
-      pending <- list()
+        (waiting >= checkpoint_n || elapsed >= checkpoint_seconds)) {
+      record_group()
       last <- clock()
     }
   }
-  if (length(pending)) checkpoint(pending)
+  record_group()
   invisible(NULL)
 }

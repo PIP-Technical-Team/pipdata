@@ -142,3 +142,58 @@ test_that("pd_lapply keeps the order, lists the files and shows a dead copy", {
     list(Sys.getpid(), Sys.getpid())
   )
 })
+
+test_that("the surveys of a group that failed are taken out in one write", {
+  for (workers in c(1L, 2L)) {
+    if (workers > 1L) {
+      skip_on_os("windows")
+    }
+    failed <- list()
+    saved <- list()
+    pd_run_checkpoint_batches(
+      as.list(1:7),
+      worker = function(unit, result) result,
+      prepare = function(unit) list(success = unit %% 3L != 0L, unit = unit),
+      checkpoint = function(results) {
+        saved[[length(saved) + 1L]] <<- vapply(results, `[[`, 1L, "unit")
+      },
+      checkpoint_n = 4L,
+      checkpoint_seconds = Inf,
+      workers = workers,
+      record_failures = function(units) {
+        failed[[length(failed) + 1L]] <<- unlist(units)
+      }
+    )
+    expect_identical(failed, list(3L, 6L))
+    expect_identical(saved, list(c(1L, 2L, 4L), c(5L, 7L)))
+  }
+})
+
+test_that("several failed actions leave the shared lists together", {
+  ids <- c("AAA_2000_X_INC_GPWG", "BBB_2000_X_INC_GPWG", "CCC_2000_X_INC_GPWG")
+  master <- data.table::data.table(
+    pip_id = ids, survey_id = sub("_GPWG", "", ids),
+    version_id_deflated = c("a", "b", "c"),
+    content_hash_deflated = c("ha", "hb", "hc"), deflated = TRUE
+  )
+  action <- data.table::data.table(
+    stage = "deflate", entity_id = ids[1:2], pip_id = ids[1:2],
+    survey_id = sub("_GPWG", "", ids[1:2])
+  )
+  writes <- character()
+  writer <- function(name) function(candidate, lease) {
+    writes <<- c(writes, name)
+    list(success = TRUE, version_id = "v1")
+  }
+  testthat::local_mocked_bindings(
+    pd_assert_write_allowed = function(...) invisible(NULL),
+    pd_advance_execution_state = function(execution, ...) execution,
+    .package = "pipdata"
+  )
+  out <- pd_persist_failed_invalidation(
+    list(lease = list()), master, action, writer("release"), writer("master")
+  )
+  expect_identical(writes, c("release", "master"))
+  expect_identical(out$candidate$version_id_deflated, c(NA, NA, "c"))
+  expect_identical(out$candidate$deflated, c(FALSE, FALSE, TRUE))
+})

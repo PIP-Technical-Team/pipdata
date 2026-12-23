@@ -186,6 +186,19 @@ pd_run_clean_stage_prepared <- function(
     return(result)
   }
 
+  # Take the surveys that failed out of the shared lists.
+  record_failures <- function(failed) {
+    persisted <- pd_persist_failed_invalidation(
+      execution,
+      master,
+      data.table::rbindlist(failed, fill = TRUE),
+      pd_inventory_writer("pip_inv", "pip_release_inventory", verbose),
+      pd_inventory_writer("pip_master", "pip_master_inventory", verbose)
+    )
+    master <<- persisted$candidate
+    execution <<- persisted$execution
+  }
+
   # Record one cleaned survey. A survey that fails is recorded here and the
   # next one goes on.
   clean_one <- function(action, result) {
@@ -209,16 +222,8 @@ pd_run_clean_stage_prepared <- function(
       )
       outcome$errors[[length(outcome$errors) + 1L]] <<- result$condition
       pd_log_stage_condition(run_id, result$condition)
-      persisted <- pd_persist_failed_invalidation(
-        execution,
-        master,
-        action,
-        pd_inventory_writer("pip_inv", "pip_release_inventory", verbose),
-        pd_inventory_writer("pip_master", "pip_master_inventory", verbose)
-      )
-      master <<- persisted$candidate
-      execution <<- persisted$execution
       if (identical(options$entity_error_policy, "abort")) {
+        record_failures(list(action))
         rlang::cnd_signal(result$condition)
       }
     } else {
@@ -296,7 +301,8 @@ pd_run_clean_stage_prepared <- function(
         worker = clean_one,
         checkpoint = record_pending,
         checkpoint_n = options$checkpoint_size,
-        checkpoint_seconds = options$checkpoint_seconds
+        checkpoint_seconds = options$checkpoint_seconds,
+        record_failures = record_failures
       )
     }
     NULL
@@ -395,6 +401,20 @@ pd_run_metadata_stage_prepared <- function(
   active_id <- NULL
   active_started <- NULL
   primary <- NULL
+
+  # Take the surveys that failed out of the shared lists.
+  record_failures <- function(failed) {
+    persisted <- pd_persist_failed_invalidation(
+      execution,
+      master,
+      data.table::rbindlist(failed, fill = TRUE),
+      pd_inventory_writer("pip_inv", "pip_release_inventory", verbose),
+      pd_inventory_writer("pip_master", "pip_master_inventory", verbose)
+    )
+    master <<- persisted$candidate
+    execution <<- persisted$execution
+  }
+
   caught <- tryCatch({
     candidates <- actions[
       action != "none" & !entity_id %in% outcome$units$entity_id
@@ -475,16 +495,8 @@ pd_run_metadata_stage_prepared <- function(
           )
           outcome$errors[[length(outcome$errors) + 1L]] <<- result$condition
           pd_log_stage_condition(run_id, result$condition)
-          persisted <- pd_persist_failed_invalidation(
-            execution,
-            master,
-            action,
-            pd_inventory_writer("pip_inv", "pip_release_inventory", verbose),
-            pd_inventory_writer("pip_master", "pip_master_inventory", verbose)
-          )
-          master <<- persisted$candidate
-          execution <<- persisted$execution
           if (identical(options$entity_error_policy, "abort")) {
+            record_failures(list(action))
             rlang::cnd_signal(result$condition)
           }
         } else {
@@ -532,7 +544,8 @@ pd_run_metadata_stage_prepared <- function(
         }
       },
       checkpoint_n = options$checkpoint_size,
-        checkpoint_seconds = options$checkpoint_seconds
+        checkpoint_seconds = options$checkpoint_seconds,
+        record_failures = record_failures
       )
     }
     NULL
