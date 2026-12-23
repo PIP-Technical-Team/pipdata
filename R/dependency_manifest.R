@@ -71,8 +71,20 @@ pd_lease_acquire <- function(context, root = getOption("pipdata.dependency_manif
   fs::dir_create(dir, recurse = TRUE)
   lease_dir <- fs::path(dir, "writer.lease")
   if (!dir.create(lease_dir, showWarnings = FALSE)) {
-    rlang::abort("Dependency manifest writer lease is held.",
-                 class = "pipdata_manifest_lease_held")
+    # A run that was killed leaves its lock behind. When its process ran on
+    # this computer and is gone, nobody holds the lock: put it aside and take
+    # it. In any other case the lock stands.
+    recovered <- tryCatch(
+      {
+        pd_lease_recover_offline(context, root, confirm_offline = TRUE)
+        TRUE
+      },
+      error = function(cnd) FALSE
+    )
+    if (!recovered || !dir.create(lease_dir, showWarnings = FALSE)) {
+      rlang::abort("Dependency manifest writer lease is held.",
+                   class = "pipdata_manifest_lease_held")
+    }
   }
   lease <- list(host = Sys.info()[["nodename"]], pid = Sys.getpid(), run_id = run_id,
                 heartbeat = format(Sys.time(), tz = "UTC", usetz = TRUE),
@@ -148,10 +160,16 @@ pd_pid_alive <- function(pid) {
     return(any(grepl(sprintf("[[:space:]]%d[[:space:]]", as.integer(pid)),
                      output)))
   }
-  tryCatch({
-    tools::pskill(pid, signal = 0L)
-    TRUE
-  }, error = function(e) FALSE, warning = function(w) FALSE)
+  # `ps` answers 0 for a process that runs, whoever owns it, and 1 for one
+  # that does not. Any other answer proves nothing: count it as alive.
+  status <- tryCatch(
+    suppressWarnings(system2(
+      "ps", c("-p", format(as.integer(pid), scientific = FALSE)),
+      stdout = FALSE, stderr = FALSE
+    )),
+    error = function(e) NA_integer_
+  )
+  return(!identical(as.integer(status), 1L))
 }
 
 pd_lease_release <- function(lease) {

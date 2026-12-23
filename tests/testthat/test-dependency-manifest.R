@@ -41,6 +41,30 @@ test_that("offline recovery requires demonstrated same-host owner death", {
   expect_false(fs::dir_exists(lease$path))
 })
 
+test_that("a run takes the lock of a run that was killed on this computer", {
+  root <- withr::local_tempdir()
+  context <- list(scope_id = "scope")
+  lease <- pd_lease_acquire(context, root)
+  owner_path <- fs::path(lease$path, "owner.rds")
+  owner <- readRDS(owner_path)
+
+  # On another computer, nobody here can tell whether it still runs.
+  elsewhere <- utils::modifyList(
+    owner, list(pid = .Machine$integer.max, host = "another-computer")
+  )
+  saveRDS(elsewhere, owner_path)
+  expect_error(
+    pd_lease_acquire(context, root), class = "pipdata_manifest_lease_held"
+  )
+
+  owner$pid <- .Machine$integer.max
+  saveRDS(owner, owner_path)
+  taken <- pd_lease_acquire(context, root)
+  expect_no_error(pd_lease_assert(taken))
+  expect_error(pd_lease_assert(lease), class = "pipdata_manifest_lease_lost")
+  pd_lease_release(taken)
+})
+
 test_that("supported API cannot take over a live lease", {
   root <- withr::local_tempdir()
   context <- list(scope_id = "scope")
