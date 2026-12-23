@@ -46,6 +46,26 @@
   unique(toupper(trimws(countries)))
 }
 
+# Module scope of a stage. `NULL` means every module. Otherwise the names of
+# modules, in upper case and without repeats.
+.normalize_dlw_modules <- function(modules) {
+  if (is.null(modules)) {
+    return(NULL)
+  }
+  known <- c("ALL", "GPWG", "BIN", "GROUP", "HIST", "ASPIRE", "L")
+  if (!is.character(modules) || !length(modules) ||
+      !all(toupper(trimws(modules)) %in% known)) {
+    rlang::abort(
+      paste0(
+        "`modules` must be `NULL` (all modules) or names among ",
+        paste(known, collapse = ", "), "."
+      ),
+      class = c("pipdata_dlw_argument_error", "piperr")
+    )
+  }
+  unique(toupper(trimws(modules)))
+}
+
 .normalize_dlw_acquisition_catalog <- function(
     x,
     source = c("server", "local")

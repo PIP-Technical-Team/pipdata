@@ -15,7 +15,8 @@ pd_run_pipeline(
   checkpoint_seconds = Inf,
   recipes = NULL,
   countries = NULL,
-  clean_only = FALSE
+  clean_only = FALSE,
+  modules = NULL
 )
 }
 \arguments{
@@ -67,6 +68,11 @@ survey is formatted, checked and saved, and the run stops. Planning reads
 PFW and \code{gdm} (the survey mean of grouped data) only, so a survey with no
 CPI, PPP or PCE value is still formatted. The metadata and deflate stages
 are not run and their results are \code{NULL}.}
+
+\item{modules}{\code{NULL} (all modules, the default) or module names such as
+\code{"GPWG"}. With names, only the validated files of those modules are
+processed; the others keep their stored files and inventory rows. The
+poverty calculator uses GPWG, BIN, GROUP and HIST; Table Maker uses ALL.}
 }
 \value{
 A visible \code{pipdata_pipeline_result}. This differs intentionally from

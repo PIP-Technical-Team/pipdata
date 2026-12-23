@@ -4,7 +4,7 @@ test_that("pd_run_pipeline has the frozen public signature", {
     c(
       "inv", "force", "verbose", "force_surveys", "bootstrap",
       "bootstrap_entities", "checkpoint_size", "checkpoint_seconds", "recipes",
-      "countries", "clean_only"
+      "countries", "clean_only", "modules"
     )
   )
   expect_identical(formals(pd_run_pipeline)$inv, NULL)
@@ -17,6 +17,7 @@ test_that("pd_run_pipeline has the frozen public signature", {
   expect_identical(formals(pd_run_pipeline)$recipes, NULL)
   expect_identical(formals(pd_run_pipeline)$countries, NULL)
   expect_identical(formals(pd_run_pipeline)$clean_only, FALSE)
+  expect_identical(formals(pd_run_pipeline)$modules, NULL)
 })
 
 test_that("pipeline pure guards precede lease and storage access", {
@@ -484,6 +485,24 @@ test_that("a survey not validated now is reported and the run goes on", {
   expect_identical(planned_scope, survey_id)
   expect_identical(refreshed_scopes, list(survey_id, survey_id))
   expect_identical(both, before)
+
+  # The same with a module choice: the other module's file stays out.
+  other_module <- sub("[A-Z]+$", "BIN", survey_id)
+  second_module <- pipeline_test_inventory(other_module)
+  second_module[, `:=`(module = "BIN", tool = "PC")]
+  both <- data.table::rbindlist(list(second_module, inventory))
+  master_reads <- 0L
+  planned_scope <- NULL
+  refreshed_scopes <- list()
+  restricted <- pd_run_pipeline(
+    inv = both, modules = sub("^.*_", "", survey_id), verbose = FALSE
+  )
+  expect_identical(restricted$status, "cached")
+  expect_identical(planned_scope, survey_id)
+  expect_error(
+    pd_run_pipeline(inv = both, modules = "NOTHING"),
+    class = "pipdata_dlw_argument_error"
+  )
 })
 
 test_that("authoritative force selectors discard the pre-lease reverse map", {

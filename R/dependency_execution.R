@@ -473,14 +473,20 @@ pd_survey_country <- function(survey_id) {
   toupper(sub("_.*$", "", survey_id))
 }
 
+# Module of a survey file: the last part of its survey ID.
+pd_survey_module <- function(survey_id) {
+  toupper(sub("^.*_", "", survey_id))
+}
+
 # Surveys that the shared survey list (master inventory) holds and the
 # completed validation of this run does not. They were processed in an
 # earlier run or release and are not validated now.
 #
 # A run works with what is available, so these surveys never stop it. Their
 # stored files and their rows in the shared list stay as they are; the caller
-# reports them. With `countries`, only surveys of those countries are listed.
-pd_surveys_not_validated <- function(inv, master, countries = NULL) {
+# reports them. With `countries` or `modules`, only their surveys are listed.
+pd_surveys_not_validated <- function(inv, master, countries = NULL,
+                                     modules = NULL) {
   inv <- data.table::as.data.table(data.table::copy(inv))
   master <- data.table::as.data.table(data.table::copy(master))
   if (!nrow(master)) {
@@ -498,6 +504,11 @@ pd_surveys_not_validated <- function(inv, master, countries = NULL) {
   if (!is.null(countries)) {
     not_validated <- not_validated[
       pd_survey_country(not_validated) %in% countries
+    ]
+  }
+  if (!is.null(modules)) {
+    not_validated <- not_validated[
+      pd_survey_module(not_validated) %in% modules
     ]
   }
   return(not_validated)

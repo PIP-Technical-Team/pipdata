@@ -982,7 +982,8 @@
     acquisition_inventory_id = "dlw_gmd_inv",
     verbose = getOption("pipdata.verbose", default = TRUE),
     selected_survey_ids = NULL,
-    selected_countries = NULL
+    selected_countries = NULL,
+    selected_modules = NULL
 ) {
   .validate_dlw_validation_arguments(verbose, acquisition_inventory_id)
   pipfun::get_wrk_release()
@@ -1543,6 +1544,9 @@
   if (!is.null(selected_countries)) {
     candidates <- candidates[toupper(Country) %in% selected_countries]
   }
+  if (!is.null(selected_modules)) {
+    candidates <- candidates[toupper(Module) %in% selected_modules]
+  }
   if (nrow(candidates) == 0L) {
     emit_info(
       "No new GMD data was available for validation.",
@@ -1806,6 +1810,9 @@
 #'   of three-letter country codes. With codes, only the downloaded files of
 #'   those countries are validated; the validation records of every other
 #'   country are kept as they are.
+#' @param modules `NULL` (default) for every module, or module names such as
+#'   `"GPWG"`. With names, only the downloaded files of those modules are
+#'   validated; the validation records of the others are kept as they are.
 #' @return Invisibly, a plain unclassed list with names `stage`, `outcome`,
 #'   `inventory`, `summary`, `failures`, and `artifacts`. `stage` is
 #'   `"validation"`. `outcome` is `"success"` when one or more validations
@@ -1833,13 +1840,15 @@
 #' }
 pipdata_validate_gmd <- function(
   verbose = getOption("pipdata.verbose", default = TRUE),
-  countries = NULL
+  countries = NULL,
+  modules = NULL
 ) {
   .validate_dlw_validation_arguments(verbose)
   invisible(.pipdata_validate_gmd_core(
     acquisition_inventory_id = "dlw_gmd_inv",
     verbose = verbose,
-    selected_countries = .normalize_dlw_countries(countries)
+    selected_countries = .normalize_dlw_countries(countries),
+    selected_modules = .normalize_dlw_modules(modules)
   ))
 }
 

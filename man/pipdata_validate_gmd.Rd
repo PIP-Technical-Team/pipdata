@@ -6,7 +6,8 @@
 \usage{
 pipdata_validate_gmd(
   verbose = getOption("pipdata.verbose", default = TRUE),
-  countries = NULL
+  countries = NULL,
+  modules = NULL
 )
 }
 \arguments{
@@ -18,6 +19,10 @@ pipdata_validate_gmd(
 of three-letter country codes. With codes, only the downloaded files of
 those countries are validated; the validation records of every other
 country are kept as they are.}
+
+\item{modules}{\code{NULL} (default) for every module, or module names such as
+\code{"GPWG"}. With names, only the downloaded files of those modules are
+validated; the validation records of the others are kept as they are.}
 }
 \value{
 Invisibly, a plain unclassed list with names \code{stage}, \code{outcome},

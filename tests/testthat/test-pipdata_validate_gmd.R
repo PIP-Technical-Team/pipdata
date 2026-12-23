@@ -1384,7 +1384,8 @@ test_that("pipdata_validate_gmd retains exact public formals and defaults", {
     formals(pipdata_validate_gmd),
     as.pairlist(alist(
       verbose = getOption("pipdata.verbose", default = TRUE),
-      countries = NULL
+      countries = NULL,
+      modules = NULL
     ))
   )
 })
@@ -1395,12 +1396,14 @@ test_that("public validation routes the default acquisition inventory ID", {
     .pipdata_validate_gmd_core = function(
         acquisition_inventory_id,
         verbose,
-        selected_countries
+        selected_countries,
+        selected_modules
     ) {
       observed <<- list(
         acquisition_inventory_id = acquisition_inventory_id,
         verbose = verbose,
-        selected_countries = selected_countries
+        selected_countries = selected_countries,
+        selected_modules = selected_modules
       )
       "result"
     },
@@ -1414,7 +1417,8 @@ test_that("public validation routes the default acquisition inventory ID", {
     list(
       acquisition_inventory_id = "dlw_gmd_inv",
       verbose = FALSE,
-      selected_countries = NULL
+      selected_countries = NULL,
+      selected_modules = NULL
     )
   )
 

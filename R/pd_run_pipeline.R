@@ -338,6 +338,10 @@ pd_final_retained_manifest <- function(execution) {
 #'   of three-letter country codes. With codes, only the validated surveys of
 #'   those countries are processed. The surveys of every other country keep
 #'   their stored files and their inventory rows unchanged.
+#' @param modules `NULL` (all modules, the default) or module names such as
+#'   `"GPWG"`. With names, only the validated files of those modules are
+#'   processed; the others keep their stored files and inventory rows. The
+#'   poverty calculator uses GPWG, BIN, GROUP and HIST; Table Maker uses ALL.
 #' @param clean_only Logical scalar. `TRUE` runs the clean stage only: each
 #'   survey is formatted, checked and saved, and the run stops. Planning reads
 #'   PFW and `gdm` (the survey mean of grouped data) only, so a survey with no
@@ -493,13 +497,15 @@ pd_run_pipeline <- function(
   checkpoint_seconds = Inf,
   recipes = NULL,
   countries = NULL,
-  clean_only = FALSE
+  clean_only = FALSE,
+  modules = NULL
 ) {
   if (!is.null(recipes)) {
     if (!is.null(inv) || !identical(force, FALSE) || !is.null(force_surveys) ||
         !identical(bootstrap, FALSE) || !is.null(bootstrap_entities) ||
         !identical(checkpoint_size, 25L) || !identical(checkpoint_seconds, Inf) ||
-        !is.null(countries) || !identical(clean_only, FALSE)) {
+        !is.null(countries) || !identical(clean_only, FALSE) ||
+        !is.null(modules)) {
       rlang::abort("The recipes route is incremental only; nondefault legacy controls are unsupported.",
                     class = "pipdata_engine_recipe_error")
     }
@@ -519,6 +525,7 @@ pd_run_pipeline <- function(
     clean_only
   )
   countries <- .normalize_dlw_countries(countries)
+  modules <- .normalize_dlw_modules(modules)
   started_at <- Sys.time()
   if (is.null(inv)) {
     inv <- pipload::load_gmd_valid_inv(verbose = arguments$verbose)
@@ -539,6 +546,11 @@ pd_run_pipeline <- function(
   if (!is.null(countries)) {
     inv <- inv[pd_survey_country(survey_id) %in% countries]
     valid_files <- valid_files[pd_survey_country(valid_files) %in% countries]
+  }
+  # Module choice, in the same way.
+  if (!is.null(modules)) {
+    inv <- inv[pd_survey_module(survey_id) %in% modules]
+    valid_files <- valid_files[pd_survey_module(valid_files) %in% modules]
   }
   older_versions <- setdiff(valid_files, inv$survey_id)
   if (arguments$verbose && length(older_versions)) {
@@ -597,7 +609,7 @@ pd_run_pipeline <- function(
   # Surveys processed in an earlier run or release that are not validated
   # now. The run works with what is available: it goes on, leaves their
   # stored files and inventory rows as they are, and reports them.
-  not_validated <- pd_surveys_not_validated(inv, master, countries)
+  not_validated <- pd_surveys_not_validated(inv, master, countries, modules)
   run_warnings <- list()
   if (length(not_validated)) {
     run_warnings <- list(pd_surveys_not_validated_record(not_validated))

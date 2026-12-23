@@ -12,7 +12,8 @@ pipdata_dlw_process(
   release = NULL,
   identity = NULL,
   verbose = getOption("pipdata.verbose", default = TRUE),
-  countries = NULL
+  countries = NULL,
+  modules = NULL
 )
 }
 \arguments{
@@ -42,6 +43,10 @@ not an operational default, and aborts before setup.}
 of three-letter country codes. With codes, acquisition and validation
 work only on the files of those countries and keep the inventory rows of
 every other country as they are.}
+
+\item{modules}{\code{NULL} (default) for every module, or module names such as
+\code{"GPWG"}. With names, validation works only on the files of those
+modules. Downloads are not restricted.}
 }
 \value{
 Invisibly, a plain unclassed list with names \code{stage}, \code{outcome},

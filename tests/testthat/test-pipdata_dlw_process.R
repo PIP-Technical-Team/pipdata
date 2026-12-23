@@ -150,7 +150,8 @@ test_that("pipdata_dlw_process retains exact public formals and defaults", {
       release = NULL,
       identity = NULL,
       verbose = getOption("pipdata.verbose", default = TRUE),
-      countries = NULL
+      countries = NULL,
+      modules = NULL
     ))
   )
 })

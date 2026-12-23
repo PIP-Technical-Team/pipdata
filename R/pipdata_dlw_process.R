@@ -631,6 +631,9 @@
 #'   of three-letter country codes. With codes, acquisition and validation
 #'   work only on the files of those countries and keep the inventory rows of
 #'   every other country as they are.
+#' @param modules `NULL` (default) for every module, or module names such as
+#'   `"GPWG"`. With names, validation works only on the files of those
+#'   modules. Downloads are not restricted.
 #'
 #' @note Invalid arguments, working-release setup failures, interactive user
 #'   cancellation, and interrupts escape. Runtime failures after setup are
@@ -672,7 +675,8 @@ pipdata_dlw_process <- function(
     release = NULL,
     identity = NULL,
     verbose = getOption("pipdata.verbose", default = TRUE),
-    countries = NULL
+    countries = NULL,
+    modules = NULL
 ){
   .validate_dlw_wrapper_arguments(
     inv_gmd_list = inv_gmd_list,
@@ -684,6 +688,7 @@ pipdata_dlw_process <- function(
     verbose = verbose
   )
   countries <- .normalize_dlw_countries(countries)
+  modules <- .normalize_dlw_modules(modules)
   pipfun::setup_working_release(
     release = release,
     identity = identity,
@@ -858,7 +863,8 @@ pipdata_dlw_process <- function(
       value <- .pipdata_validate_gmd_core(
         acquisition_inventory_id = inv_gmd_list,
         verbose = verbose,
-        selected_countries = countries
+        selected_countries = countries,
+        selected_modules = modules
       )
       .normalize_dlw_wrapper_stage_result(value, "validation")
     }, error = function(e) .capture_dlw_wrapper_error(e))
