@@ -75,3 +75,22 @@ test_that("only GDP and private consumption may be missing for a survey", {
   expect_s3_class(failure, "pipdata_dependency_input_missing")
   expect_false(pd_is_run_failure(failure))
 })
+
+test_that("a survey gets one PPP value per PPP year, the default version", {
+  # China's case: the first 2011 version has no national value. It is not the
+  # default of its year, so it is left out and stops nothing.
+  ppp <- data.table::data.table(
+    country_code = "AAA",
+    ppp_year = c(2011L, 2011L, 2021L, 2021L),
+    release_version = c("v1", "v2", "v1", "v1"),
+    adaptation_version = c("v1", "v2", "v1", "v2"),
+    reporting_level = "national",
+    ppp = c(NA, 2, 3, 4),
+    ppp_default_by_year = c(FALSE, TRUE, FALSE, TRUE)
+  )
+  kept <- filter_aux_data("ppp", ppp, list(country_code = "AAA"))
+  expect_identical(
+    create_attr("ppp", kept),
+    c(ppp_2011_02_02_national = 2, ppp_2021_01_02_national = 4)
+  )
+})

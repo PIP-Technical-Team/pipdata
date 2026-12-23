@@ -123,8 +123,9 @@ add_attr <- function(ls, measure, aux_data, keys) {
 #'
 #' Applies measure-specific filtering logic: CPI is filtered by
 #' country, year, and survey acronym; PPP by country only (with a
-#' computed `ppp_version` column); population, GDP, and PCE by
-#' country and year. The 2005 PPP round is left out of CPI and PPP.
+#' computed `ppp_version` column), keeping the default version of each PPP
+#' year; population, GDP, and PCE by country and year. The 2005 PPP round is
+#' left out of CPI and PPP.
 #'
 #' @param measure Character scalar. One of `"cpi"`, `"ppp"`, `"pop"`,
 #'   `"gdp"`, `"pce"`.
@@ -175,6 +176,12 @@ filter_aux_data <- function(measure, aux_data, id) {
         country_code == id$country_code &
           !ppp_year %in% excluded_ppp_rounds
       )
+    # One value per PPP year: the version the PPP table marks as the default
+    # of its year. Welfare then has one column per PPP year, as the design
+    # says, and an old version without a value stops no survey.
+    if ("ppp_default_by_year" %in% names(aux_data)) {
+      aux_data <- collapse::fsubset(aux_data, ppp_default_by_year %in% TRUE)
+    }
   } else if (measure %in% c("pop", "gdp", "pce")) {
     # Filter for population, GDP, and PCE data
     aux_data <- aux_data |>
