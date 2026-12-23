@@ -390,6 +390,7 @@ test_that("clean worker rejects output-defined IDs before artifact writes", {
     pd_validate_clean_output = function(clean) invisible(clean),
     pd_aux_attr = function(...) wrong,
     pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_save_receipt = function(...) {
       writes <<- writes + 1L
       list(success = TRUE)

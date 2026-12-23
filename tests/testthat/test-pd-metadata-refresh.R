@@ -37,7 +37,8 @@ test_that("metadata-only worker reads only pinned compact metadata", {
     .package = "stamp"
   )
   testthat::local_mocked_bindings(
-    pd_assert_execution_fence = function(execution) invisible(execution),
+    pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_save_receipt = function(...) list(success = TRUE),
     .package = "pipdata"
   )
@@ -75,7 +76,8 @@ test_that("metadata restart reconstructs from exact cleaned artifact", {
         pop = stats::setNames(3, "2020_national")
       ))
     },
-    pd_assert_execution_fence = function(execution) invisible(execution),
+    pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_save_receipt = function(...) list(success = TRUE),
     .package = "pipdata"
   )
@@ -116,7 +118,8 @@ test_that("metadata of an ALL file reads its cleaned data from pip_tm", {
         pop = stats::setNames(3, "2020_national")
       ))
     },
-    pd_assert_execution_fence = function(execution) invisible(execution),
+    pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_save_receipt = function(...) list(success = TRUE),
     .package = "pipdata"
   )
@@ -199,7 +202,8 @@ test_that("legacy canonical migration reconstructs exact clean and frozen aux", 
         cpi = stats::setNames(1, "2017_national")
       ))
     },
-    pd_assert_execution_fence = function(execution, ...) invisible(execution),
+    pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_save_receipt = function(x, ...) {
       saved <<- x
       list(
@@ -287,7 +291,8 @@ test_that("invalid pinned metadata schema reconstructs from exact clean data", {
       ppp = stats::setNames(2, "ppp_2017_v01_v01_national"),
       pop = stats::setNames(3, "2020_national")
     )),
-    pd_assert_execution_fence = function(execution) invisible(execution),
+    pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_save_receipt = function(...) list(success = TRUE),
     .package = "pipdata"
   )

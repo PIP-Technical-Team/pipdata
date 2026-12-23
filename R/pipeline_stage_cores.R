@@ -162,115 +162,147 @@ pd_run_clean_stage_prepared <- function(
     )
   }
   runnable <- actions[action != "none"]
-  pending_ids <- character()
+  pending <- list()
   pending_started <- list()
   active_id <- NULL
   active_started <- NULL
   primary <- NULL
-  for (i in seq_len(nrow(runnable))) {
-    action <- runnable[i]
-    active_id <- action$entity_id[[1L]]
-    active_started <- Sys.time()
-    caught <- tryCatch({
-      inv_row <- inv[survey_id == action$survey_id[[1L]]]
-      if (nrow(inv_row) != 1L) {
-        rlang::abort(
-          "Accepted clean action lacks one completed-validation row.",
-          class = "pipdata_dependency_facts_invalid"
-        )
-      }
-      result <- pd_execute_clean(
-        action, inv_row, execution, recode_spec, verbose
+
+  # Clean one survey and save its files. A survey that fails is recorded here
+  # and the next one goes on.
+  clean_one <- function(action) {
+    active_id <<- action$entity_id[[1L]]
+    active_started <<- Sys.time()
+    inv_row <- inv[survey_id == action$survey_id[[1L]]]
+    if (nrow(inv_row) != 1L) {
+      rlang::abort(
+        "Accepted clean action lacks one completed-validation row.",
+        class = "pipdata_dependency_facts_invalid"
       )
-      worker_failed <- !isTRUE(result$success)
-      if (worker_failed) {
-        if (is.null(result$condition)) {
-          rlang::abort(
-            "Clean worker returned an unclassified failure.",
-            class = "pipdata_clean_worker_result_invalid"
-          )
-        }
-        outcome$units <- rbind(
-          outcome$units,
-          pd_stage_unit_row(
-            action, "clean", "failed", "entity_failed",
-            active_started, Sys.time()
-          )
-        )
-        outcome$errors[[length(outcome$errors) + 1L]] <- result$condition
-        pd_log_stage_condition(run_id, result$condition)
-        persisted <- pd_persist_failed_invalidation(
-          execution,
-          master,
-          action,
-          pd_inventory_writer("pip_inv", "pip_release_inventory", verbose),
-          pd_inventory_writer("pip_master", "pip_master_inventory", verbose)
-        )
-        master <- persisted$candidate
-        execution <- persisted$execution
-        if (identical(options$entity_error_policy, "abort")) {
-          rlang::cnd_signal(result$condition)
-        }
-        active_id <- NULL
-        active_started <- NULL
-      } else {
-        receipt_set <- pd_clean_receipt_set(
-          result$receipts, action$expected_pip_ids[[1L]]
-        )
-        pending_ids <- active_id
-        pending_started[[active_id]] <- active_started
-        finalized <- pd_finalize_checkpoint(
-          execution,
-          master,
-          "clean",
-          result$receipts,
-          pd_inventory_writer("pip_inv", "pip_release_inventory", verbose),
-          pd_inventory_writer("pip_master", "pip_master_inventory", verbose),
-          survey_id = action$survey_id[[1L]],
-          expected_pip_ids = action$expected_pip_ids[[1L]]
-        )
-        master <- finalized$candidate
-        execution <- finalized$execution
-        outcome$checkpoint_generations <- c(
-          outcome$checkpoint_generations,
-          execution$manifest_identity$generation
-        )
-        outcome$manifest_after <- execution$manifest_identity
-        outcome$receipts[[active_id]] <- receipt_set$receipts
-        outcome$units <- rbind(
-          outcome$units,
-          pd_stage_unit_row(
-            action, "clean", "success",
-            pd_action_reason_codes(execution, action),
-            active_started, Sys.time(), receipt_set$output_hash
-          )
-        )
-        pending_ids <- character()
-        pending_started <- list()
-        active_id <- NULL
-        active_started <- NULL
-        if (is.function(checkpoint_callback)) {
-          execution <- checkpoint_callback(execution, master)
-        }
-        rm(result)
-        gc(verbose = FALSE)
-      }
-      NULL
-    }, error = function(cnd) cnd)
-    if (inherits(caught, "condition")) {
-      if (pd_is_pipeline_cancellation(caught)) {
-        rlang::cnd_signal(caught)
-      }
-      primary <- caught
-      if (identical(options$fatal_error_policy, "abort")) {
-        rlang::cnd_signal(caught)
-      }
-      outcome <- pd_terminalize_stage_outcome(
-        outcome, actions, caught, pending_ids, active_id,
-        pending_started, active_started
-      )
-      break
     }
+    result <- pd_execute_clean(
+      action, inv_row, execution, recode_spec, verbose
+    )
+    if (!isTRUE(result$success)) {
+      if (is.null(result$condition)) {
+        rlang::abort(
+          "Clean worker returned an unclassified failure.",
+          class = "pipdata_clean_worker_result_invalid"
+        )
+      }
+      outcome$units <<- rbind(
+        outcome$units,
+        pd_stage_unit_row(
+          action, "clean", "failed", "entity_failed",
+          active_started, Sys.time()
+        )
+      )
+      outcome$errors[[length(outcome$errors) + 1L]] <<- result$condition
+      pd_log_stage_condition(run_id, result$condition)
+      persisted <- pd_persist_failed_invalidation(
+        execution,
+        master,
+        action,
+        pd_inventory_writer("pip_inv", "pip_release_inventory", verbose),
+        pd_inventory_writer("pip_master", "pip_master_inventory", verbose)
+      )
+      master <<- persisted$candidate
+      execution <<- persisted$execution
+      if (identical(options$entity_error_policy, "abort")) {
+        rlang::cnd_signal(result$condition)
+      }
+    } else {
+      # Checked here, so an incomplete survey never reaches a checkpoint.
+      receipt_set <- pd_clean_receipt_set(
+        result$receipts, action$expected_pip_ids[[1L]]
+      )
+      pending[[active_id]] <<- list(
+        receipts = result$receipts, receipt_set = receipt_set
+      )
+      pending_started[[active_id]] <<- active_started
+    }
+    # The household data are not needed any more.
+    result <- list(success = isTRUE(result$success))
+    gc(verbose = FALSE)
+    active_id <<- NULL
+    active_started <<- NULL
+    result
+  }
+
+  # Record every survey saved since the last checkpoint: once in the shared
+  # list and once in the run's record, however many surveys there are.
+  record_pending <- function(results) {
+    surveys <- names(pending)
+    pending_actions <- runnable[match(surveys, entity_id)]
+    finalized <- pd_finalize_checkpoint(
+      execution,
+      master,
+      "clean",
+      data.table::rbindlist(
+        lapply(seq_along(pending), function(i) {
+          receipts <- data.table::copy(pending[[i]]$receipts)
+          receipts[, survey_id := pending_actions$survey_id[[i]]]
+        }),
+        use.names = TRUE, fill = TRUE
+      ),
+      pd_inventory_writer("pip_inv", "pip_release_inventory", verbose),
+      pd_inventory_writer("pip_master", "pip_master_inventory", verbose),
+      survey_id = pending_actions$survey_id,
+      expected_pip_ids = stats::setNames(
+        pending_actions$expected_pip_ids, pending_actions$survey_id
+      )
+    )
+    master <<- finalized$candidate
+    execution <<- finalized$execution
+    outcome$checkpoint_generations <<- c(
+      outcome$checkpoint_generations,
+      execution$manifest_identity$generation
+    )
+    outcome$manifest_after <<- execution$manifest_identity
+    for (survey in surveys) {
+      action <- runnable[entity_id == survey]
+      receipt_set <- pending[[survey]]$receipt_set
+      outcome$receipts[[survey]] <<- receipt_set$receipts
+      outcome$units <<- rbind(
+        outcome$units,
+        pd_stage_unit_row(
+          action, "clean", "success",
+          pd_action_reason_codes(execution, action),
+          pending_started[[survey]], Sys.time(), receipt_set$output_hash
+        )
+      )
+    }
+    pending <<- list()
+    pending_started <<- list()
+    if (is.function(checkpoint_callback)) {
+      execution <<- checkpoint_callback(execution, master)
+    }
+  }
+
+  caught <- tryCatch({
+    if (nrow(runnable)) {
+      pd_run_checkpoint_batches(
+        lapply(seq_len(nrow(runnable)), function(i) runnable[i]),
+        worker = clean_one,
+        checkpoint = record_pending,
+        checkpoint_n = options$checkpoint_size,
+        checkpoint_seconds = options$checkpoint_seconds
+      )
+    }
+    NULL
+  }, error = function(cnd) cnd)
+  if (inherits(caught, "condition")) {
+    if (pd_is_pipeline_cancellation(caught)) {
+      rlang::cnd_signal(caught)
+    }
+    primary <- caught
+    if (identical(options$fatal_error_policy, "abort")) {
+      rlang::cnd_signal(caught)
+    }
+    outcome <- pd_terminalize_stage_outcome(
+      outcome, actions, caught, names(pending), active_id,
+      pending_started, active_started
+    )
   }
   data.table::setorder(outcome$units, stage, entity_id)
   outcome$completed_at <- pd_utc_time(Sys.time())

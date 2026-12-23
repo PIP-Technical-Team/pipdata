@@ -414,7 +414,8 @@ test_that("a survey not validated now is reported and the run goes on", {
       execution$plan <- full_plan
       execution
     },
-    pd_assert_execution_fence = function(execution) invisible(execution),
+    pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_final_retained_manifest = function(execution) execution,
     pd_run_clean_stage_prepared = function(
       execution, actions, run_id, context, ...
@@ -666,6 +667,7 @@ test_that("resolved bootstrap surveys remain stable through all refreshes", {
       execution, actions, run_id, context, ...
     ) pipeline_cached_core(execution, actions, context),
     pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_final_retained_manifest = function(execution) execution,
     pd_log_pipeline_summary = function(result) invisible(result),
     .package = "pipdata"
@@ -737,6 +739,7 @@ test_that("clean checkpoint failure accounts pending and later accepted units", 
     survey_id = c("S1", "S2", "S3"), pip_id = c("P1", "P2", "P3")
   )
   options <- pd_pipeline_options(
+    checkpoint_size = 1L,
     checkpoint_seconds = Inf,
     fatal_error_policy = "capture_at_run_boundary"
   )
@@ -880,6 +883,7 @@ test_that("final retained-manifest integrity failures propagate without results"
       execution, actions, run_id, context, ...
     ) pipeline_cached_core(execution, actions, context),
     pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_final_retained_manifest = function(...) {
       rlang::abort(
         "retained manifest changed", class = "pipdata_manifest_parent_changed"
@@ -1402,7 +1406,6 @@ test_that("V10 crash restart matrix preserves authority and converges", {
 
   points <- c(
     "before_worker",
-    "after_artifact_write",
     "after_verified_receipt",
     "after_release_inventory",
     "after_master_inventory",
@@ -1446,12 +1449,7 @@ test_that("V10 crash restart matrix preserves authority and converges", {
         )
       ))
     } else {
-      failed_reason <- if (identical(point, "after_artifact_write")) {
-        # The metadata file could not be saved: that is a failure of that
-        # survey only. The run still stops here, because the store now holds
-        # a file that the run did not record.
-        "entity_failed"
-      } else if (point %in% c("before_worker", "after_verified_receipt")) {
+      failed_reason <- if (point %in% c("before_worker", "after_verified_receipt")) {
         "fatal_uncommitted"
       } else {
         "checkpoint_uncommitted"
@@ -1515,6 +1513,39 @@ test_that("V10 crash restart matrix preserves authority and converges", {
   )
   expect_true(forced_fault$result$terminal)
   expect_identical(stamp::st_opts("versioning", .get = TRUE), versioning_before)
+})
+
+test_that("a file that could not be saved fails alone and is made again", {
+  fixture <- c4_pipeline_fixture()
+  c4_pipeline_change_code(
+    fixture, "metadata", "pd_execute_metadata", "metadata-fault-v2"
+  )
+  # The save of the first metadata file stops after the file was written.
+  fault <- c4_pipeline_run(
+    fixture, checkpoint_size = 1L, checkpoint_seconds = Inf,
+    fault_point = "after_artifact_write"
+  )
+  units <- c4_pipeline_units(fault$result)
+  failed <- sort(fixture$master$pip_id)[[1L]]
+
+  expect_true(fault$counters$faulted)
+  expect_false(fault$result$terminal)
+  expect_identical(
+    units[stage == "metadata" & status == "failed", entity_id], failed
+  )
+  expect_identical(
+    units[stage == "deflate" & status == "skipped", entity_id], failed
+  )
+  expect_true(all(units[entity_id != failed, status] %in%
+    c("success", "cached")))
+
+  again <- c4_pipeline_units(c4_pipeline_run(fixture)$result)
+  expect_setequal(
+    again[status == "success", paste(stage, entity_id)],
+    paste(c("metadata", "deflate"), failed)
+  )
+  last <- c4_pipeline_run(fixture)
+  expect_true(all(c4_pipeline_units(last$result)$status == "cached"))
 })
 
 test_that("recoverable stage failures retry before descendants on fresh calls", {
@@ -1620,6 +1651,32 @@ test_that("recoverable stage failures retry before descendants on fresh calls", 
       ]), info = stage)
     }
   }
+})
+
+test_that("several cleaned surveys are recorded with one checkpoint", {
+  one_by_one <- c4_pipeline_fixture()
+  together <- c4_pipeline_fixture()
+  for (fixture in list(one_by_one, together)) {
+    c4_pipeline_change_code(fixture, "clean", "pd_execute_clean", "clean-v2")
+  }
+  slow <- c4_pipeline_run(one_by_one, checkpoint_size = 1L)
+  fast <- c4_pipeline_run(together, checkpoint_size = 25L)
+
+  expect_length(
+    fast$result$stage_results$clean$provenance$checkpoint_generations, 1L
+  )
+  expect_identical(
+    c4_pipeline_units(fast$result)[, .(stage, entity_id, status)],
+    c4_pipeline_units(slow$result)[, .(stage, entity_id, status)]
+  )
+  pointers <- c(
+    "survey_id", "pip_id", "content_hash_data", "content_hash_metadata",
+    "content_hash_deflated", "deflated"
+  )
+  expect_identical(
+    as.list(together$master[, ..pointers]),
+    as.list(one_by_one$master[, ..pointers])
+  )
 })
 
 test_that("a survey without a CPI value fails alone and the others go on", {

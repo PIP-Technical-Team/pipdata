@@ -426,6 +426,7 @@ pd_log_deflate_summary <- function(result) {
 
 pd_persist_failed_invalidation <- function(execution, master, action,
                                            release_writer, master_writer) {
+  execution <- pd_refreeze_failed_outputs(execution, action)
   invalidate <- pd_invalidate_failed_action
   candidate <- if ("emit_log" %in% names(formals(invalidate))) {
     invalidate(master, action, emit_log = FALSE)
@@ -441,15 +442,9 @@ pd_persist_failed_invalidation <- function(execution, master, action,
     return(list(candidate = master, execution = execution))
   }
   advanced_receipts <- data.table::data.table()
-  assert_fence <- function() {
-    fence <- pd_assert_execution_fence
-    if ("advanced_receipts" %in% names(formals(fence))) {
-      fence(execution, advanced_receipts)
-    } else {
-      fence(execution)
-    }
-  }
-  assert_fence()
+  # Files saved since the last checkpoint are not in the run's record yet, so
+  # the full check waits for that checkpoint.
+  pd_assert_write_allowed(execution)
   release_receipt <- release_writer(
     pd_release_inventory_candidate(candidate), execution$lease
   )
@@ -465,7 +460,7 @@ pd_persist_failed_invalidation <- function(execution, master, action,
     data.table::as.data.table(release_receipt)
   ), fill = TRUE)
   candidate[, latest_release_version_id := release_receipt$version_id]
-  assert_fence()
+  pd_assert_write_allowed(execution)
   master_receipt <- master_writer(candidate, execution$lease)
   if (!isTRUE(master_receipt$success)) {
     rlang::abort("Failed invalidation master write was not verified.",
@@ -478,7 +473,6 @@ pd_persist_failed_invalidation <- function(execution, master, action,
     advanced_receipts,
     data.table::as.data.table(master_receipt)
   ), fill = TRUE)
-  assert_fence()
   execution <- pd_advance_execution_state(
     execution, candidate, advanced_receipts
   )
@@ -541,7 +535,7 @@ pd_execute_deflate <- function(inv_row, verbose) {
 
       lease <- attr(inv_row, "lease")
       execution <- attr(inv_row, "execution")
-      if (!is.null(execution)) pd_assert_execution_fence(execution)
+      if (!is.null(execution)) pd_assert_write_allowed(execution)
       receipt <- pd_save_receipt(dt, pip_id, "pip_deflated", verbose, lease)
       saved <- isTRUE(receipt$success)
       dt_size <- as.numeric(utils::object.size(dt))

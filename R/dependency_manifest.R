@@ -32,8 +32,9 @@ pd_manifest_read <- function(context, root = getOption("pipdata.dependency_manif
       identical(envelope$checksum,
                 pd_hash_object(envelope$payload, algo = "sha256"))
     if (valid) {
+      # The checksum holds: each record is as it was checked when published.
       valid <- tryCatch({
-        pd_validate_manifest(envelope$payload, context)
+        pd_validate_manifest(envelope$payload, context, changed = character())
         TRUE
       }, error = function(e) FALSE)
     }
@@ -44,6 +45,20 @@ pd_manifest_read <- function(context, root = getOption("pipdata.dependency_manif
   }
   rlang::abort("No valid dependency manifest generation remains.",
                class = "pipdata_manifest_corrupt")
+}
+
+# Is the newest record on disk still the one this run holds? Each record is a
+# new file with its own name, so the name alone answers it.
+pd_manifest_is_current <- function(context, identity,
+                                   root = getOption("pipdata.dependency_manifest_path")) {
+  files <- pd_manifest_files(context, root)
+  if (!length(files) || is.null(identity)) {
+    return(!length(files) && is.null(identity))
+  }
+  return(identical(
+    as.character(fs::path_file(files[[1L]])),
+    as.character(identity$filename)
+  ))
 }
 
 pd_random_id <- function() {
@@ -149,15 +164,22 @@ pd_lease_release <- function(lease) {
 
 pd_manifest_publish <- function(payload, context, lease,
                                 root = getOption("pipdata.dependency_manifest_path"),
-                                parent = NULL) {
+                                parent = NULL, changed = NULL) {
   pd_lease_assert(lease)
-  pd_validate_manifest(payload, context)
-  current <- pd_manifest_read(context, root, allow_absent = TRUE)
-  current_identity <- if (inherits(current, "pipdata_manifest_absent")) NULL else
-    attr(current, "manifest_identity")
-  if (!identical(current_identity, parent)) {
-    rlang::abort("Manifest parent changed before publication.",
-                 class = "pipdata_manifest_parent_changed")
+  pd_validate_manifest(payload, context, changed = changed)
+  if (!pd_manifest_is_current(context, parent, root)) {
+    # A newer file can be unreadable; then the parent is still the newest
+    # valid record.
+    current <- pd_manifest_read(context, root, allow_absent = TRUE)
+    current_identity <- if (inherits(current, "pipdata_manifest_absent")) {
+      NULL
+    } else {
+      attr(current, "manifest_identity")
+    }
+    if (!identical(current_identity, parent)) {
+      rlang::abort("Manifest parent changed before publication.",
+                   class = "pipdata_manifest_parent_changed")
+    }
   }
   files <- pd_manifest_files(context, root)
   generation <- if (length(files)) max(pd_manifest_generation(files)) + 1 else 1
@@ -199,6 +221,9 @@ pd_manifest_cleanup <- function(context,
                                 keep = 3L) {
   files <- pd_manifest_files(context, root)
   valid <- character()
+  if (length(files) <= max(3L, keep)) {
+    return(invisible(character()))
+  }
   for (path in files) {
     envelope <- tryCatch(readRDS(path), error = function(e) NULL)
     if (!is.null(envelope) && identical(
@@ -346,7 +371,9 @@ pd_assert_checkpoint_provenance <- function(execution, master, stage, results,
   if (is.null(named_inputs)) {
     return(invisible(NULL))
   }
-  pd_validate_manifest(execution$manifest, execution$context)
+  pd_validate_manifest(
+    execution$manifest, execution$context, changed = character()
+  )
   summary <- data.table::as.data.table(
     execution$snapshot$fingerprints$summary %||% data.table::data.table()
   )
@@ -446,40 +473,47 @@ pd_finalize_checkpoint <- function(execution, master, stage, results,
                                    release_writer, master_writer,
                                    manifest_root = NULL, survey_id = NULL,
                                    expected_pip_ids = NULL) {
+  root <- manifest_root %||% getOption("pipdata.dependency_manifest_path")
   results <- data.table::as.data.table(data.table::copy(results))
   advanced_receipts <- results
-  assert_fence <- function() {
-    if (!is.null(execution$snapshot)) {
-      fence <- pd_assert_execution_fence
-      if ("advanced_receipts" %in% names(formals(fence))) {
-        fence(execution, advanced_receipts)
-      } else {
-        fence(execution)
-      }
-    } else {
-      pd_lease_assert(execution$lease)
-    }
+  # The full check runs once, before anything is written. After it, only the
+  # lock and the run's record can change under this run.
+  if (!is.null(execution$snapshot)) {
+    pd_assert_execution_fence(execution, advanced_receipts)
+  } else {
+    pd_lease_assert(execution$lease)
   }
-  assert_fence()
   if (!nrow(results) || any(!results$success)) {
     rlang::abort("Checkpoint contains an unverified stage result.",
                  class = "pipdata_checkpoint_unverified")
   }
   receipt_columns <- c("alias", "path", "version_id", "content_hash", "success")
   if (all(receipt_columns %in% names(results))) {
-    for (i in seq_len(nrow(results))) {
-      pd_revalidate_receipt(as.list(results[i]))
-    }
+    pd_revalidate_receipts(results)
   }
   if (!all(c("input_hash", "code_hash") %in% names(results)) ||
       anyNA(results[, .(input_hash, code_hash)])) {
     rlang::abort("Checkpoint results lack complete input/code provenance.",
                  class = "pipdata_checkpoint_provenance_error")
   }
-  entity <- if (identical(stage, "clean")) {
-    rep(survey_id, nrow(results))
-  } else {
+  # A clean checkpoint holds one survey or several. With several, `survey_id`
+  # names them and `expected_pip_ids` is a list with one element per survey.
+  is_clean <- identical(stage, "clean")
+  surveys <- if (is_clean) unique(as.character(survey_id)) else NULL
+  if (is_clean && length(surveys) == 1L && !is.list(expected_pip_ids)) {
+    expected_pip_ids <- stats::setNames(list(expected_pip_ids), surveys)
+  }
+  entity <- if (!is_clean) {
     results$pip_id
+  } else if (length(surveys) == 1L) {
+    rep(surveys, nrow(results))
+  } else {
+    as.character(results$survey_id)
+  }
+  if (is_clean && (!length(surveys) || !setequal(entity, surveys) ||
+                     !setequal(names(expected_pip_ids), surveys))) {
+    rlang::abort("Clean checkpoint surveys and results do not match.",
+                 class = "pipdata_checkpoint_unverified")
   }
   named_inputs <- pd_checkpoint_named_inputs(
     execution, stage, results, unique(entity)
@@ -487,27 +521,37 @@ pd_finalize_checkpoint <- function(execution, master, stage, results,
   pd_assert_checkpoint_provenance(
     execution, master, stage, results, named_inputs
   )
-  receipt_set <- if (identical(stage, "clean")) {
-    pd_clean_receipt_set(results, expected_pip_ids)
-  } else {
-    NULL
+  receipt_sets <- lapply(stats::setNames(surveys, surveys), function(survey) {
+    pd_clean_receipt_set(
+      results[which(entity == survey)], expected_pip_ids[[survey]]
+    )
+  })
+  # One pass per survey for clean results, one pass for the other stages.
+  candidate <- master
+  tombstones <- list()
+  for (survey in if (is_clean) surveys else NA_character_) {
+    reconciliation <- pd_reconcile_inventory(
+      candidate,
+      stage,
+      if (is_clean) results[which(entity == survey)] else results,
+      if (is_clean) survey else survey_id,
+      if (is_clean) expected_pip_ids[[survey]] else expected_pip_ids
+    )
+    if (!isTRUE(reconciliation$success)) {
+      rlang::abort("Stage reconciliation rejected the checkpoint.",
+                   class = "pipdata_checkpoint_reconciliation_error",
+                   reason = reconciliation$reason)
+    }
+    candidate <- reconciliation$candidate
+    tombstones[[length(tombstones) + 1L]] <- reconciliation$tombstones
   }
-  reconciliation <- pd_reconcile_inventory(
-    master, stage, results, survey_id, expected_pip_ids
-  )
-  if (!isTRUE(reconciliation$success)) {
-    rlang::abort("Stage reconciliation rejected the checkpoint.",
-                 class = "pipdata_checkpoint_reconciliation_error",
-                 reason = reconciliation$reason)
-  }
-  candidate <- reconciliation$candidate
   inventory_changed <- !pd_inventory_replay_current(
     execution, master, candidate
   )
   release_receipt <- NULL
   master_receipt <- NULL
   if (inventory_changed) {
-    assert_fence()
+    pd_assert_write_allowed(execution, root)
     release_receipt <- release_writer(
       pd_release_inventory_candidate(candidate), execution$lease
     )
@@ -523,7 +567,7 @@ pd_finalize_checkpoint <- function(execution, master, stage, results,
       data.table::as.data.table(release_receipt)
     ), fill = TRUE)
     candidate[, latest_release_version_id := release_receipt$version_id]
-    assert_fence()
+    pd_assert_write_allowed(execution, root)
     master_receipt <- master_writer(candidate, execution$lease)
     if (!isTRUE(master_receipt$success)) {
       rlang::abort("Master inventory verification failed.",
@@ -537,12 +581,7 @@ pd_finalize_checkpoint <- function(execution, master, stage, results,
       data.table::as.data.table(master_receipt)
     ), fill = TRUE)
   }
-  if (all(receipt_columns %in% names(results))) {
-    for (i in seq_len(nrow(results))) {
-      pd_revalidate_receipt(as.list(results[i]))
-    }
-  }
-  assert_fence()
+  pd_assert_write_allowed(execution, root)
   has_exact_receipt <- all(c("alias", "path") %in% names(results))
   records <- results[, .(
     stage = ..stage, entity_id = entity,
@@ -554,17 +593,22 @@ pd_finalize_checkpoint <- function(execution, master, stage, results,
            version_id = version_id[i], content_hash = content_hash[i])
     })
   )]
-  if (identical(stage, "clean")) {
-    records <- records[, .(
-      output_version_id = receipt_set$output_version_id,
-      output_hash = receipt_set$output_hash,
-      input_hash = .SD$input_hash[1L], code_hash = .SD$code_hash[1L],
-      output_receipts = list(lapply(seq_len(nrow(receipt_set$receipts)), function(i) {
-        as.list(receipt_set$receipts[i, .(
-          alias, artifact, path, version_id, content_hash
-        )])
-      }))
-    ), by = .(stage, entity_id)]
+  if (is_clean) {
+    records <- data.table::rbindlist(lapply(surveys, function(survey) {
+      set <- receipt_sets[[survey]]
+      first <- records[which(entity == survey)[[1L]]]
+      data.table::data.table(
+        stage = "clean", entity_id = survey,
+        output_version_id = set$output_version_id,
+        output_hash = set$output_hash,
+        input_hash = first$input_hash, code_hash = first$code_hash,
+        output_receipts = list(lapply(seq_len(nrow(set$receipts)), function(i) {
+          as.list(set$receipts[i, .(
+            alias, artifact, path, version_id, content_hash
+          )])
+        }))
+      )
+    }))
   }
   if (!is.null(named_inputs)) {
     canonical <- named_inputs[name == "canonical",
@@ -619,13 +663,12 @@ pd_finalize_checkpoint <- function(execution, master, stage, results,
     data.table::setorder(manifest$fingerprints, stage, component)
   }
   manifest$tombstones <- data.table::rbindlist(
-    list(manifest$tombstones, reconciliation$tombstones), fill = TRUE
+    c(list(manifest$tombstones), tombstones), fill = TRUE
   )
   parent <- execution$manifest_identity
-  root <- manifest_root %||% getOption("pipdata.dependency_manifest_path")
-  assert_fence()
   published <- pd_manifest_publish(
-    manifest, execution$context, execution$lease, root, parent
+    manifest, execution$context, execution$lease, root, parent,
+    changed = paste(records$stage, records$entity_id)
   )
   execution$manifest <- published
   execution$manifest_identity <- attr(published, "manifest_identity")

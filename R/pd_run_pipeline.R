@@ -323,8 +323,8 @@ pd_final_retained_manifest <- function(execution) {
 #' @param bootstrap_entities Optional character vector of bootstrap survey or
 #'   PIP selectors. A PIP selector includes its owning clean survey and complete
 #'   atomic output chain. Requires `bootstrap = TRUE`.
-#' @param checkpoint_size Positive whole-number metadata and deflate checkpoint
-#'   batch size.
+#' @param checkpoint_size Positive whole number: how many files each step works
+#'   on before it records them in the shared list and in the run's record.
 #' @param checkpoint_seconds `Inf` or a positive numeric checkpoint interval in
 #'   seconds.
 #' @param recipes Optional opt-in M2 envelope with exactly `context` and `nodes`.

@@ -119,7 +119,16 @@ pd_validate_plan <- function(x) {
   invisible(x)
 }
 
-pd_validate_manifest <- function(x, context = NULL) {
+# Check the run's record (manifest).
+#
+# The checks of its tables always run. The checks of each single record (its
+# inputs add up to its input hash, its receipts are complete) run for the
+# records in `changed`, given as "stage entity_id"; NULL means every record.
+# A record does not change once it is published, and the file's checksum
+# proves that what is read is what was published, so nothing is gained by
+# checking each record again at every read. With 12,000 records that took
+# more than half a minute each time.
+pd_validate_manifest <- function(x, context = NULL, changed = NULL) {
   required <- c("header", "records", "inputs", "fingerprints", "tombstones")
   if (!is.list(x) || !identical(names(x), required) || nrow(x$header) != 1L ||
       x$header$schema_version[[1L]] != .PD_DEPENDENCY_SCHEMA ||
@@ -170,6 +179,9 @@ pd_validate_manifest <- function(x, context = NULL) {
       )
     }
     input_groups <- unique(x$inputs[, .(stage, entity_id)])
+    if (!is.null(changed)) {
+      input_groups <- input_groups[paste(stage, entity_id) %in% changed]
+    }
     valid_inputs <- vapply(seq_len(nrow(input_groups)), function(i) {
       key <- input_groups[i]
       rows <- x$inputs[
@@ -210,8 +222,13 @@ pd_validate_manifest <- function(x, context = NULL) {
       )
     }
   }
-  if (nrow(x$records)) {
-    valid_receipts <- vapply(seq_len(nrow(x$records)), function(i) {
+  checked_records <- if (is.null(changed)) {
+    seq_len(nrow(x$records))
+  } else {
+    which(paste(x$records$stage, x$records$entity_id) %in% changed)
+  }
+  if (length(checked_records)) {
+    valid_receipts <- vapply(checked_records, function(i) {
       receipts <- x$records$output_receipts[[i]]
       while (is.list(receipts) && length(receipts) == 1L &&
              is.list(receipts[[1L]]) && is.null(names(receipts[[1L]]))) {

@@ -345,6 +345,7 @@ test_that("new clean outputs refresh accepted metadata facts before checkpoint",
     ),
     pd_assert_bootstrap = function(plan, ...) plan,
     pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_execute_metadata = function(action, ...) list(
       stage = "metadata", pip_id = action$pip_id[[1L]], success = TRUE,
       version_id = "meta-v1", content_hash = "meta-h1"
@@ -595,6 +596,7 @@ test_that("standalone process adapter actively validates its metadata subset", {
     },
     pd_lease_release = function(...) invisible(NULL),
     pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_save_receipt = function(x, ...) {
       saved <<- x
       list(
@@ -638,6 +640,7 @@ test_that("clean worker records a survey that could not be saved", {
     pd_aux_attr = function(...) list(P1 = list()),
     pd_assert_clean_output_set = function(...) "P1",
     pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_save_receipt = function(...) {
       list(
         alias = "pip", artifact = "P1", path = NA_character_,
@@ -687,6 +690,7 @@ test_that("each saved cleaned file writes one log line with its store", {
     pd_aux_attr = function(...) stats::setNames(list(list()), pip_id),
     pd_assert_clean_output_set = function(...) pip_id,
     pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_save_receipt = function(x, id, alias, ...) {
       list(
         alias = alias, artifact = id, path = "p.qs2",
@@ -739,6 +743,7 @@ reconcile_test_clean_save <- function(master, inv_row) {
     pd_validate_clean_output = function(clean) invisible(clean),
     pd_aux_attr = function(...) stats::setNames(list(list()), pip_id),
     pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_log_clean_save = function(...) invisible(NULL),
     .package = "pipdata"
   )

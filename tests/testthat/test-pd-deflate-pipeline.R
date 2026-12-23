@@ -17,7 +17,8 @@ test_that("authoritative deflation uses only exact pinned inputs", {
       data.table::data.table(welfare = 1)
     },
     pd_deflation = function(...) stop("latest fallback must be unreachable"),
-    pd_assert_execution_fence = function(execution) invisible(execution),
+    pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_save_receipt = function(x, id, alias, verbose, lease) list(
       alias = alias, artifact = id, path = "p.qs2", version_id = "o1",
       content_hash = "oh", success = TRUE
@@ -135,7 +136,8 @@ test_that("failed deflation invalidation is written durably for restart", {
     list(success = TRUE, version_id = paste0(name, "-v1"))
   }
   testthat::local_mocked_bindings(
-    pd_assert_execution_fence = function(execution) invisible(execution),
+    pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_invalidate_failed_action = function(master, action) {
       master <- data.table::copy(master)
       master[, `:=`(

@@ -235,6 +235,7 @@ test_that("inventory-ahead replay publishes manifest without duplicate writes", 
   }
   testthat::local_mocked_bindings(
     pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_manifest_publish = function(payload, ...) payload,
     .package = "pipdata"
   )
@@ -290,7 +291,8 @@ test_that("checkpoint canonical inputs come from verified stage results", {
   ))
   writer <- function(...) list(success = TRUE, version_id = "inventory")
   testthat::local_mocked_bindings(
-    pd_assert_execution_fence = function(execution) invisible(execution),
+    pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_manifest_publish = function(payload, ...) payload,
     .package = "pipdata"
   )
@@ -400,7 +402,8 @@ test_that("checkpoint publishes finalized named rows and advances one stage", {
   )]
   writer <- function(...) list(success = TRUE, version_id = "inventory")
   testthat::local_mocked_bindings(
-    pd_assert_execution_fence = function(execution) invisible(execution),
+    pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_manifest_publish = function(payload, ...) payload,
     .package = "pipdata"
   )
@@ -463,7 +466,8 @@ test_that("committed upstream mismatch fails before inventory writers", {
     list(success = TRUE, version_id = "inventory")
   }
   testthat::local_mocked_bindings(
-    pd_assert_execution_fence = function(execution) invisible(execution),
+    pd_assert_execution_fence = function(...) invisible(NULL),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     .package = "pipdata"
   )
 
@@ -535,7 +539,8 @@ test_that("finalized named provenance matches committed receipts and code", {
       list(success = TRUE, version_id = "inventory-v1")
     }
     testthat::local_mocked_bindings(
-      pd_assert_execution_fence = function(execution) invisible(execution),
+      pd_assert_execution_fence = function(...) invisible(NULL),
+      pd_assert_write_allowed = function(...) invisible(NULL),
       .package = "pipdata"
     )
     testthat::local_mocked_bindings(

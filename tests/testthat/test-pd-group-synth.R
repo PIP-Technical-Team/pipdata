@@ -287,6 +287,7 @@ test_that("PFW use_groupdata decides whether a GROUP survey is saved", {
     },
     pd_aux_attr = function(clean, ...) lapply(clean, function(x) list()),
     pd_assert_execution_fence = function(...) invisible(TRUE),
+    pd_assert_write_allowed = function(...) invisible(NULL),
     pd_save_receipt = function(x, id, ...) {
       list(success = TRUE, version_id = "v1", error = NA_character_)
     },

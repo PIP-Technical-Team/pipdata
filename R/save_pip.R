@@ -185,6 +185,39 @@ pd_receipt_failure_message <- function(text, reasons = NULL) {
   return(paste(c(text, reasons), collapse = " "))
 }
 
+# Check the receipts of several files with one question per store. A file
+# that its store's list does not show at that version is checked on its own.
+pd_revalidate_receipts <- function(receipts) {
+  receipts <- data.table::as.data.table(receipts)
+  file_key <- function(id, version_id, content_hash) {
+    paste(toupper(id), version_id, content_hash)
+  }
+  for (store in unique(receipts$alias)) {
+    rows <- receipts[which(receipts$alias == store)]
+    catalog <- tryCatch(
+      data.table::as.data.table(stamp::st_catalog_query(alias = store)),
+      error = function(e) data.table::data.table()
+    )
+    needed <- c("path", "version_id", "content_hash")
+    listed <- if (all(needed %in% names(catalog))) {
+      file_key(
+        fs::path_ext_remove(fs::path_file(catalog$path)),
+        catalog$version_id, catalog$content_hash
+      )
+    } else {
+      character()
+    }
+    found <- rows$success %in% TRUE & file_key(
+      fs::path_ext_remove(fs::path_file(rows$path)),
+      rows$version_id, rows$content_hash
+    ) %in% listed
+    for (i in which(!found)) {
+      pd_revalidate_receipt(as.list(rows[i]))
+    }
+  }
+  invisible(receipts)
+}
+
 pd_revalidate_receipt <- function(receipt) {
   required <- c("alias", "artifact", "path", "version_id", "content_hash",
                 "success")

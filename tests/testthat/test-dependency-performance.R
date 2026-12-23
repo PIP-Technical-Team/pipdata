@@ -330,6 +330,7 @@ test_that("V22 public cores keep full refreshes at stage boundaries", {
       pd_manifest_read = function(...) absent_manifest,
       pd_assert_execution_refresh_fence = function(...) invisible(NULL),
       pd_assert_execution_fence = function(...) invisible(NULL),
+      pd_assert_write_allowed = function(...) invisible(NULL),
       pd_final_retained_manifest = function(execution) execution,
       pd_code_fingerprints = function(...) fixture$fingerprints,
       pd_assert_metadata_prerequisite = function(...) invisible(NULL),

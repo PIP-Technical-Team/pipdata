@@ -126,7 +126,7 @@ pd_execute_metadata <- function(action, snapshot, execution,
   refreshed <- pd_metadata_refresh(
     metadata, projection, pip_id, required_measures
   )
-  pd_assert_execution_fence(execution)
+  pd_assert_write_allowed(execution)
   receipt <- pd_save_receipt(refreshed, pip_id, "pip_meta", verbose,
                              execution$lease)
   actual_data_version <- if (!is.null(clean_result)) {

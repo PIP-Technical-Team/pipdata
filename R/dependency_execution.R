@@ -1056,7 +1056,13 @@ pd_revalidate_snapshot <- function(snapshot, advanced_receipts = NULL) {
       character()
     }
     saved_catalog_paths <- pd_catalog_path(saved_paths, rows$path)
-    for (i in seq_len(nrow(rows))) {
+    # Most rows are found as they are, all at once. Only the others are
+    # looked at one by one: this run may have saved them.
+    file_key <- function(x) paste(x$path, x$version_id, x$content_hash)
+    current_keys <- file_key(current)
+    unchanged <- file_key(rows) %in%
+      setdiff(current_keys, current_keys[duplicated(current_keys)])
+    for (i in which(!unchanged)) {
       row <- rows[i]
       exact <- current[
         path == row$path & version_id == row$version_id &
@@ -1154,6 +1160,49 @@ pd_advance_execution_state <- function(execution, master, receipts) {
   }
   snapshot$catalogs <- catalogs
   execution$snapshot <- snapshot
+  return(execution)
+}
+
+# The state to compare with after an action failed.
+#
+# A save can fail after the file was written. The store then shows a file
+# that this run knows and did not record, and the next full check would take
+# it for someone else's change and stop the run. So what the store shows now
+# for the files of the failed action becomes the known state. The shared list
+# does not point to them, and the next run makes them again.
+pd_refreeze_failed_outputs <- function(execution, action) {
+  stage <- action$stage[[1L]]
+  artifacts <- if (identical(stage, "clean")) {
+    as.character(unlist(action$expected_pip_ids))
+  } else {
+    as.character(action$pip_id[[1L]])
+  }
+  artifacts <- toupper(artifacts[!is.na(artifacts)])
+  stores <- switch(
+    stage,
+    clean = unique(pd_clean_store(artifacts)),
+    metadata = "pip_meta",
+    deflate = "pip_deflated"
+  )
+  artifact_of <- function(catalog) {
+    toupper(fs::path_ext_remove(fs::path_file(catalog$path)))
+  }
+  for (store in intersect(stores, names(execution$snapshot$catalogs))) {
+    known <- data.table::as.data.table(execution$snapshot$catalogs[[store]])
+    current <- data.table::as.data.table(
+      stamp::st_catalog_query(alias = store)
+    )
+    if (!"path" %in% names(current)) next
+    current <- current[which(artifact_of(current) %in% artifacts)]
+    if ("path" %in% names(known)) {
+      known <- known[which(!artifact_of(known) %in% artifacts)]
+    }
+    known <- data.table::rbindlist(
+      list(known, current), use.names = TRUE, fill = TRUE
+    )
+    if (nrow(known)) data.table::setorder(known, path)
+    execution$snapshot$catalogs[[store]] <- known
+  }
   return(execution)
 }
 
@@ -1317,13 +1366,26 @@ pd_prepare_execution_locked <- function(
        lease = lease))
 }
 
+# The full check: this run still holds the lock and its record, and the code,
+# the auxiliary data and the stores are what the run was planned with. It asks
+# every store for its list, so it runs once per checkpoint, not at each save.
 pd_assert_execution_fence <- function(execution, advanced_receipts = NULL) {
-  pd_lease_assert(execution$lease)
+  pd_assert_write_allowed(execution)
   pd_revalidate_snapshot(execution$snapshot, advanced_receipts)
-  current <- pd_manifest_read(execution$context, allow_absent = TRUE)
-  identity <- if (inherits(current, "pipdata_manifest_absent")) NULL else
-    attr(current, "manifest_identity")
-  if (!identical(identity, execution$manifest_identity)) {
+  invisible(execution)
+}
+
+# The check at each save: the lock is still held and the run's record is still
+# the newest. Another run would have to break one of the two to write.
+pd_assert_write_allowed <- function(
+  execution,
+  root = getOption("pipdata.dependency_manifest_path")
+) {
+  pd_lease_assert(execution$lease)
+  if (!is.null(execution$context) &&
+      !pd_manifest_is_current(
+        execution$context, execution$manifest_identity, root
+      )) {
     rlang::abort("Manifest parent changed at the write boundary.",
                  class = "pipdata_manifest_parent_changed")
   }

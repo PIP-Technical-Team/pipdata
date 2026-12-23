@@ -275,7 +275,7 @@ pd_execute_clean <- function(action, inv_row, execution, recode_spec,
     )
     receipts <- lapply(expected, function(pip_id) {
       source_name <- names(clean)[match(pip_id, toupper(names(clean)))]
-      pd_assert_execution_fence(execution)
+      pd_assert_write_allowed(execution)
       store <- pd_clean_store(pip_id)
       receipt <- pd_save_receipt(
         clean[[source_name]], pip_id, store, verbose, execution$lease
