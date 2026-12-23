@@ -59,10 +59,12 @@ also lists the estimate tables saved by \code{\link[=pd_survey_estimates]{pd_sur
 (\code{"estimate"}), and CPI, PPP, population and PFW (\code{"aux"}), at the version
 the release's auxiliary store holds now.
 
-When a file or an estimate table has no version to record, or an estimate
-comes from another price-adjusted version than the one the shared list
-names, the function stops, names them, and saves nothing. An estimate that
-failed for one file does not stop the record: it is reported.
+The record stops and names the affected files before saving if a file
+or estimate table has no version, or if a saved estimate has a different
+price-adjusted version, method or PFW coverage, or incomplete rows.
+The checks are the same as for reuse by \code{\link[=pd_survey_estimates]{pd_survey_estimates()}}.
+A file with no rows for an estimate is reported in
+\code{files_without_estimates}, even when the entire table is empty.
 
 The release inventory is not changed (plan decision D1, option A). When
 nothing changed since the last record, stamp keeps the saved record and

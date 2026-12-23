@@ -22,10 +22,12 @@
 #' (`"estimate"`), and CPI, PPP, population and PFW (`"aux"`), at the version
 #' the release's auxiliary store holds now.
 #'
-#' When a file or an estimate table has no version to record, or an estimate
-#' comes from another price-adjusted version than the one the shared list
-#' names, the function stops, names them, and saves nothing. An estimate that
-#' failed for one file does not stop the record: it is reported.
+#' The record stops and names the affected files before saving if a file
+#' or estimate table has no version, or if a saved estimate has a different
+#' price-adjusted version, method or PFW coverage, or incomplete rows.
+#' The checks are the same as for reuse by [pd_survey_estimates()].
+#' A file with no rows for an estimate is reported in
+#' `files_without_estimates`, even when the entire table is empty.
 #'
 #' The release inventory is not changed (plan decision D1, option A). When
 #' nothing changed since the last record, stamp keeps the saved record and
@@ -118,7 +120,7 @@ pd_release_record <- function(
     )]
   ))
   surveys[, reason := "(no version in the shared list)"]
-  estimates <- pd_release_estimates(files, countries)
+  estimates <- pd_release_estimates(pd_estimate_inputs(files, pfw), countries)
 
   record <- data.table::rbindlist(
     list(surveys, estimates$rows, aux),
@@ -198,7 +200,9 @@ pd_release_record <- function(
 #'   record. A version of the record (one string), as [pd_release_record()]
 #'   returns it, reads through that record.
 #'
-#' @return The file, as saved.
+#' @return The saved file. For an estimate, only rows matching both the file
+#'   ID and the price-adjusted version in this record are returned. This also
+#'   works for tables saved before the `coverage` column was added.
 #'
 #' @family pd_release_record pipeline
 #' @export
@@ -248,12 +252,21 @@ pd_release_read <- function(pip_id, kind, record_version = NULL) {
     )
   }
 
-  return(pipload::pip_read(
+  result <- pipload::pip_read(
     if (wanted_kind == "estimate") pd_estimate_id(wanted_id) else wanted_id,
     version = row$version_id,
     alias = row$alias,
     verbose = FALSE
-  ))
+  )
+  if (wanted_kind == "estimate") {
+    # A table can cover more countries than this record. Historical tables
+    # have these two keys too, even when they predate the coverage column.
+    files <- record[kind == "deflated", .(pip_id, version_id)]
+    result <- data.table::as.data.table(result)[
+      files, on = .(pip_id, version_id_deflated = version_id), nomatch = NULL
+    ]
+  }
+  return(result)
 }
 
 # CPI, PPP, population and PFW: the version the release's auxiliary store
@@ -342,7 +355,7 @@ pd_release_processed_files <- function(master, listed) {
   ]
 
   if (!nrow(files)) {
-    return(files[])
+    return(cbind(files, listed[0]))
   }
   parts <- data.table::tstrsplit(
     toupper(files$pip_id),
@@ -376,17 +389,9 @@ pd_release_processed_files <- function(master, listed) {
   return(files[])
 }
 
-# The estimate tables of the release: `rows`, one record row per table, and
-# `missing`, the processed files (Table Maker files aside) that lack an
-# estimate. A table that is not saved, or that holds a number from another
-# price-adjusted version than the one the shared list names, gets an empty
-# version and the reason, so the record stops and names it.
+# Record the exact table checked for reuse. A stale result stops the
+# record, while an absent result is reported alongside the record.
 pd_release_estimates <- function(files, countries) {
-  files <- files[pd_clean_store(pip_id) == "pip_pc"]
-  catalog <- data.table::as.data.table(
-    stamp::st_catalog_query(alias = "pip_inv")
-  )
-
   rows <- list()
   missing <- list()
   for (name in names(.PD_ESTIMATES)) {
@@ -398,26 +403,18 @@ pd_release_estimates <- function(files, countries) {
       content_hash = NA_character_,
       reason = "(not saved; run the estimates stage)"
     )
-    file <- paste0(pd_estimate_id(name), ".qs2")
-    saved <- catalog[fs::path_file(path) == file]
-    if (nrow(saved) == 1L) {
-      table <- data.table::as.data.table(pipload::pip_read(
-        pd_estimate_id(name),
-        version = saved$version_id,
-        alias = "pip_inv",
-        verbose = FALSE
-      ))
-      if (!is.null(countries)) {
-        table <- table[country_code %in% countries]
-      }
-      listed <- files$version_id_deflated[match(table$pip_id, files$pip_id)]
-      old <- unique(table$pip_id[!(table$version_id_deflated == listed) %in% TRUE])
-      if (length(old)) {
-        row[, reason := paste0(
-          "(from another price-adjusted version: ",
-          paste(utils::head(old, 5L), collapse = ", "),
-          if (length(old) > 5L) ", ...", ")"
-        )]
+    saved <- pd_estimate_latest(name)
+    if (!is.null(saved)) {
+      table <- saved$table
+      invalid <- pd_estimate_invalid(
+        table, name, pd_estimate_method(name), files, countries
+      )
+      if (nrow(invalid)) {
+        reasons <- invalid[, .(message = paste0(
+          "(", reason, ": ", paste(utils::head(pip_id, 5L), collapse = ", "),
+          if (.N > 5L) ", ...", ")"
+        )), by = reason]
+        row[, reason := paste(reasons$message, collapse = " ")]
       } else {
         row[, `:=`(
           version_id = saved$version_id,

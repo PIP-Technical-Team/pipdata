@@ -388,3 +388,184 @@ test_that("no processed file in PFW stops with a clear message", {
     class = "pipdata_release_record_error"
   )
 })
+
+# Two countries with all seven estimates, sharing the saved tables.
+record_pair <- function() {
+  write_aux()
+  master <- rbind(
+    write_processed("COL_2020_GEIH_INC_GPWG", c(1, 3), c(1, 3)),
+    write_processed("BOL_2020_EH_CON_GPWG", c(2, 8), c(1, 2))
+  )
+  pd_survey_estimates(master = master, verbose = FALSE)
+  master
+}
+
+test_that("a partial method update cannot enter a full record", {
+  local_record_stores()
+  local_github()
+  master <- record_pair()
+  local_mocked_bindings(.PD_POVERTY_LINES = list("2021" = 5))
+  result <- pd_survey_estimates(
+    countries = "COL", estimates = "poverty", master = master, verbose = FALSE
+  )
+  expect_identical(result$files$status, "calculated")
+  expect_error(
+    pd_release_record(master = master, verbose = FALSE),
+    "method.*BOL_2020_EH_CON_GPWG", class = "pipdata_release_record_error"
+  )
+  expect_identical(count_record_versions(), 0L)
+  pd_release_record("COL", master, verbose = FALSE)
+  expect_identical(pd_release_read("poverty", "estimate")$poverty_line, 5)
+  full <- pd_survey_estimates(master = master, verbose = FALSE)
+  expect_identical(full$files[status == "calculated", pip_id], master$pip_id[2])
+  expect_no_error(pd_release_record(master = master, verbose = FALSE))
+})
+
+test_that("a record rejects changed coverage and incomplete results by file", {
+  local_record_stores()
+  local_github()
+  master <- record_pair()
+  pfw <- pipload::pip_read("pfw", alias = "aux", verbose = FALSE)
+  pfw[country_code == "COL", survey_coverage := "rural"]
+  write_one(pfw, "pfw", "aux", metadata = list(gh = PFW_GH))
+  expect_error(
+    pd_release_record(master = master, verbose = FALSE),
+    "coverage.*COL_2020_GEIH_INC_GPWG", class = "pipdata_release_record_error"
+  )
+  pd_survey_estimates(master = master, verbose = FALSE)
+  shares <- pipload::pip_read(
+    "estimate_decile_shares", alias = "pip_inv", verbose = FALSE
+  )
+  write_one(
+    shares[country_code != "BOL" | decile != 2L],
+    "estimate_decile_shares", "pip_inv"
+  )
+  expect_error(
+    pd_release_record(master = master, verbose = FALSE),
+    "incomplete.*BOL_2020_EH_CON_GPWG", class = "pipdata_release_record_error"
+  )
+  expect_identical(count_record_versions(), 0L)
+})
+
+test_that("all poverty failures replace old results and leave means intact", {
+  local_record_stores()
+  local_github()
+  master <- record_pair()
+  original <- pd_release_record(master = master, verbose = FALSE)
+  local_mocked_bindings(.PD_POVERTY_LINES = list("2021" = -1))
+  result <- pd_survey_estimates(
+    master = master, estimates = "poverty", verbose = FALSE
+  )
+  expect_identical(result$files$status, rep("failed", 2L))
+  expect_false(anyNA(result$tables$version_id))
+  saved <- pd_release_record(master = master, verbose = FALSE)
+  expect_setequal(saved$files_without_estimates$pip_id, master$pip_id)
+  expect_identical(unique(saved$files_without_estimates$estimate), "poverty")
+  expect_identical(nrow(pd_release_read("poverty", "estimate")), 0L)
+  expect_identical(
+    saved$record[pip_id == "mean", version_id],
+    original$record[pip_id == "mean", version_id]
+  )
+  expect_identical(
+    nrow(pd_release_read("poverty", "estimate", original$version_id)), 6L
+  )
+})
+
+test_that("one-country reads follow the record, even before coverage existed", {
+  local_record_stores()
+  local_github()
+  master <- record_pair()
+  saved <- pd_release_record("COL", master, verbose = FALSE)
+  expect_identical(pd_release_read("mean", "estimate")$pip_id, master$pip_id[1])
+
+  old <- pipload::pip_read("estimate_mean", alias = "pip_inv", verbose = FALSE)
+  old <- old[, setdiff(names(old), "coverage"), with = FALSE]
+  # An extra version of the same file must not leak into the record either.
+  extra <- data.table::copy(old[country_code == "COL"])
+  extra[, version_id_deflated := "another-version"]
+  previous <- write_one(rbind(old, extra), "estimate_mean", "pip_inv")
+  record <- saved$record
+  record[kind == "estimate" & pip_id == "mean", `:=`(
+    version_id = previous$version_id,
+    content_hash = previous$content_hash
+  )]
+  historical <- write_one(record, "pip_release_record", "pip_inv")
+  expect_error(
+    pd_release_record("BOL", master, verbose = FALSE),
+    "coverage.*BOL_2020_EH_CON_GPWG"
+  )
+  result <- pd_survey_estimates(
+    countries = "BOL", master = master, estimates = "mean", verbose = FALSE
+  )
+  expect_identical(result$files$status, "calculated")
+  expect_no_error(pd_release_record("BOL", master, verbose = FALSE))
+  before <- pd_release_read("mean", "estimate", historical$version_id)
+  expect_false("coverage" %in% names(before))
+  expect_identical(before$pip_id, master$pip_id[1])
+  expect_identical(before$version_id_deflated, master$version_id_deflated[1])
+  expect_identical(before$mean, 2.5)
+})
+
+test_that("a stop between saves leaves a stale table until the next run", {
+  local_record_stores()
+  local_github()
+  master <- record_pair()
+  local_mocked_bindings(.PD_POVERTY_LINES = list("2021" = 5))
+  old_method <- pd_estimate_method
+  local_mocked_bindings(
+    pd_estimate_method = function(name) {
+      if (name == "mean") "new-mean" else old_method(name)
+    }
+  )
+  save_table <- stamp::st_save
+  local({
+    local_mocked_bindings(
+      st_save = function(x, path, ...) {
+        if (identical(path, "estimate_poverty.qs2")) {
+          stop("interrupted between tables")
+        }
+        save_table(x, path, ...)
+      },
+      .package = "stamp"
+    )
+    expect_error(
+      pd_survey_estimates(
+        master = master, estimates = c("mean", "poverty"), verbose = FALSE
+      ),
+      "interrupted between tables"
+    )
+  })
+  mean <- pipload::pip_read("estimate_mean", alias = "pip_inv", verbose = FALSE)
+  expect_identical(unique(mean$method), "new-mean")
+  expect_error(
+    pd_release_record(master = master, verbose = FALSE),
+    "method", class = "pipdata_release_record_error"
+  )
+  expect_identical(count_record_versions(), 0L)
+  again <- pd_survey_estimates(master = master, verbose = FALSE)
+  calculated <- again$files[status == "calculated", estimate]
+  expect_identical(unique(calculated), "poverty")
+  expect_no_error(pd_release_record(master = master, verbose = FALSE))
+  expect_identical(pd_release_read("poverty", "estimate")$poverty_line, c(5, 5))
+})
+
+test_that("the record uses the same latest table as the estimates stage", {
+  local_record_stores()
+  local_github()
+  master <- record_pair()
+  pointer <- stamp::st_catalog_query(alias = "pip_inv")
+  local_mocked_bindings(.PD_POVERTY_LINES = list("2021" = 5))
+  updated <- pd_survey_estimates(master = master, verbose = FALSE)
+  local_mocked_bindings(
+    st_catalog_query = function(...) pointer,
+    .package = "stamp"
+  )
+  again <- pd_survey_estimates(master = master, verbose = FALSE)
+  expect_identical(unique(again$files$status), "current")
+  saved <- pd_release_record(master = master, verbose = FALSE)
+  expect_identical(
+    saved$record[pip_id == "poverty", version_id],
+    updated$tables[estimate == "poverty", version_id]
+  )
+  expect_identical(pd_release_read("poverty", "estimate")$poverty_line, c(5, 5))
+})

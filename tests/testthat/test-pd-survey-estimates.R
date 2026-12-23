@@ -50,7 +50,7 @@ CHN <- "CHN_2020_CNIHS_CON_GROUP"
 write_adjusted <- function(pip_id, welfare, weight = NULL, area = NULL) {
   survey <- data.table::data.table(
     welfare_ppp_2021_01_02 = welfare,
-    welfare_ppp_2005_01_01 = welfare / 2
+    welfare_ppp_2017_01_01 = welfare / 2
   )
   if (!is.null(weight)) {
     survey[, weight := weight]
@@ -102,10 +102,10 @@ test_that("every estimate of a survey is saved in its own table", {
   expect_identical(statuses(result, COL), "calculated")
 
   mean <- read_estimate("mean")
-  expect_identical(mean$ppp_year, c(2005L, 2021L))
+  expect_identical(mean$ppp_year, c(2017L, 2021L))
   # (8 * 2 + 2 * 1) / 3 = 6
   expect_equal(mean[ppp_year == 2021, mean], 6)
-  expect_equal(mean[ppp_year == 2005, mean], 3)
+  expect_equal(mean[ppp_year == 2017, mean], 3)
   expect_identical(unique(mean$reporting_level), "national")
   expect_identical(unique(mean$version_id_deflated),
                    master$version_id_deflated[[1L]])
@@ -114,8 +114,12 @@ test_that("every estimate of a survey is saved in its own table", {
   expect_identical(shares$decile, 1:10)
   expect_equal(sum(shares$share), 1)
 
-  # PIP's lines for 2021; 2005 has none, so it has no rows.
+  # Each PPP year has its own lines.
   poverty <- read_estimate("poverty")
+  expect_identical(
+    poverty$poverty_line, c(2.15, 3.65, 6.85, 3, 4.2, 8.3)
+  )
+  poverty <- poverty[ppp_year == 2021]
   expect_identical(poverty$poverty_line, c(3, 4.2, 8.3))
   expect_equal(poverty$headcount, c(1 / 3, 1 / 3, 1))
 })
@@ -142,7 +146,7 @@ test_that("only what changed is calculated again", {
   expect_equal(read_estimate("mean")[pip_id == COL & ppp_year == 2021, mean], 8)
 
   # One changed line: only that estimate is calculated again.
-  local_mocked_bindings(.PD_POVERTY_LINES = list("2021" = 5))
+  local_mocked_bindings(.PD_POVERTY_LINES = list("2017" = 5, "2021" = 5))
   fourth <- pd_survey_estimates(master = master, verbose = FALSE)
   again <- fourth$files[status == "calculated"]
   expect_identical(unique(again$estimate), "poverty")
@@ -228,4 +232,181 @@ test_that("several workers and small batches give the same tables", {
     lapply(tables, function(x) x[, !"version_id_deflated"])
   }
   expect_equal(drop_version(many), drop_version(one))
+})
+
+test_that("a year without lines fails only poverty for the whole file", {
+  local_estimate_stores()
+  survey <- data.table::data.table(
+    welfare_ppp_2021_01_02 = c(2, 8),
+    welfare_ppp_2005_01_01 = c(1, 4),
+    weight = c(1, 2)
+  )
+  saved <- pipload::pip_write(
+    survey, COL, alias = "pip_deflated", verbose = FALSE
+  )
+  master <- data.table::data.table(
+    pip_id = COL, version_id_deflated = saved$version_id
+  )
+  result <- pd_survey_estimates(master = master, verbose = FALSE)
+  expect_identical(result$files[status == "failed", estimate], "poverty")
+  expect_match(result$files[estimate == "poverty", message], "2005")
+  expect_equal(read_estimate("mean")[ppp_year == 2005, mean], 3)
+  expect_identical(nrow(read_estimate("poverty")), 0L)
+})
+
+test_that("an empty selection saves empty tables with all their columns", {
+  local_estimate_stores()
+  master <- write_adjusted(COL, c(2, 8), c(1, 2))
+  first <- pd_survey_estimates(master = master[0], verbose = FALSE)
+  expect_identical(nrow(first$files), 0L)
+  expect_false(anyNA(first$tables$version_id))
+  empty <- lapply(names(.PD_ESTIMATES), read_estimate)
+  expect_true(all(vapply(empty, nrow, integer(1)) == 0L))
+
+  pd_survey_estimates(master = master, verbose = FALSE)
+  filled <- lapply(names(.PD_ESTIMATES), read_estimate)
+  expect_identical(lapply(empty, names), lapply(filled, names))
+  cleared <- pd_survey_estimates(master = master[0], verbose = FALSE)
+  expect_true(all(cleared$tables$rows == 0L))
+  expect_identical(nrow(read_estimate("mean")), 0L)
+})
+
+test_that("PFW coverage changes even when the new level was already present", {
+  local_estimate_stores()
+  master <- rbind(
+    write_adjusted(COL, c(2, 8), c(1, 2)),
+    write_adjusted(CHN, c(1, 3, 10), c(1, 1, 2), c("rural", "rural", "urban"))
+  )
+  run <- function() {
+    pd_survey_estimates(master = master, estimates = "mean", verbose = FALSE)
+  }
+  run()
+  pfw <- pipload::pip_read("pfw", alias = "aux", verbose = FALSE)
+  pfw[country_code == "COL", survey_coverage := "rural"]
+  pfw[country_code == "CHN", survey_coverage := "urban"]
+  pipload::pip_write(pfw, "pfw", alias = "aux", verbose = FALSE)
+
+  expect_identical(unique(run()$files$status), "calculated")
+  table <- read_estimate("mean")[ppp_year == 2021]
+  expect_identical(table[pip_id == COL, reporting_level], "rural")
+  expect_identical(table[pip_id == CHN, reporting_level], c("rural", "urban"))
+  expect_identical(table[pip_id == CHN & reporting_level == "urban", mean], 10)
+  expect_identical(unique(table[pip_id == CHN, coverage]), "urban")
+  expect_identical(unique(run()$files$status), "current")
+})
+
+test_that("incomplete results are replaced as a whole for just that file", {
+  local_estimate_stores()
+  master <- rbind(
+    write_adjusted(COL, c(2, 8), c(1, 2)),
+    write_adjusted(
+      CHN, c(1, 3, 8, 10), c(1, 1, 2, 1),
+      c("rural", "rural", "urban", "urban")
+    )
+  )
+  pd_survey_estimates(master = master, verbose = FALSE)
+  check_repair <- function(name, damage, countries = NULL) {
+    correct <- read_estimate(name)
+    broken <- damage(data.table::copy(correct))
+    pipload::pip_write(
+      broken, paste0("estimate_", name), alias = "pip_inv", verbose = FALSE
+    )
+    result <- pd_survey_estimates(
+      countries = countries, master = master, estimates = name, verbose = FALSE
+    )
+    expect_identical(statuses(result, CHN), "calculated")
+    if (is.null(countries)) {
+      expect_identical(statuses(result, COL), "current")
+    }
+    expect_equal(read_estimate(name), correct)
+  }
+  check_repair("mean", function(x) rbind(x, x[pip_id == CHN][1]))
+  check_repair("mean", function(x) {
+    x[reporting_level == "urban", method := "old"]
+  })
+  check_repair("mean", function(x) {
+    x[reporting_level == "urban", version_id_deflated := "old"]
+  })
+  check_repair("mean", function(x) {
+    x[reporting_level != "rural" | ppp_year != 2021]
+  })
+  check_repair("mean", function(x) {
+    x[pip_id != CHN | reporting_level != "national"]
+  })
+  check_repair("mean", function(x) {
+    x[reporting_level == "urban", mean := NA_real_]
+  })
+  check_repair("mean", function(x) {
+    x[reporting_level == "urban", country_code := NA_character_]
+  }, countries = "CHN")
+  check_repair("decile_shares", function(x) {
+    x[reporting_level != "rural" | decile != 2]
+  })
+  check_repair("decile_shares", function(x) {
+    x[pip_id == CHN & decile == 3, decile := 11L]
+  })
+  check_repair("poverty", function(x) {
+    x[pip_id == CHN & poverty_line == 3, poverty_line := 9]
+  })
+  check_repair("poverty", function(x) {
+    x[pip_id == CHN & poverty_line == 4.2, ppp_year := 2017L]
+  })
+})
+
+# findGlobals sees unqualified calls, including function arguments to vapply.
+# Walk the qualified calls too, starting at the actual estimate calculation.
+estimate_calls <- function(compute) {
+  packages <- c("pipster", "wbpip")
+  seen <- character()
+  visit <- function(package, name) {
+    id <- paste0(package, "::", name)
+    if (package %in% packages && !id %in% seen) {
+      seen <<- c(seen, id)
+      walk(getFromNamespace(name, package), package)
+    }
+  }
+  walker <- codetools::makeCodeWalker(
+    handler = function(op, w) {
+      if (op %in% c("::", ":::")) {
+        function(e, w) visit(as.character(e[[2L]]), as.character(e[[3L]]))
+      }
+    },
+    leaf = function(e, w) NULL
+  )
+  walk <- function(fn, package) {
+    codetools::walkCode(body(fn), walker)
+    globals <- codetools::findGlobals(fn)
+    members <- ls(asNamespace(package), all.names = TRUE)
+    for (name in intersect(globals, members)) {
+      if (is.function(getFromNamespace(name, package))) {
+        visit(package, name)
+      }
+    }
+  }
+  walk(compute, "pipdata")
+  seen
+}
+
+test_that("each method lists every pipster and wbpip call it depends on", {
+  for (name in names(.PD_ESTIMATES)) {
+    estimate <- .PD_ESTIMATES[[name]]
+    listed <- unlist(Map(
+      function(package, fns) paste0(package, "::", fns),
+      names(estimate$functions), estimate$functions
+    ))
+    missing <- setdiff(estimate_calls(estimate$compute), listed)
+    expect_equal(missing, character(), info = name)
+  }
+})
+
+test_that("the method changes with row selection, ordering and area rules", {
+  original <- pd_estimate_method("mean")
+  functions <- c("pd_estimate_file", "pd_estimate_levels", "data_level_column")
+  for (name in functions) {
+    local({
+      bindings <- stats::setNames(list(function(...) NULL), name)
+      testthat::local_mocked_bindings(!!!bindings, .package = "pipdata")
+      expect_false(identical(pd_estimate_method("mean"), original), info = name)
+    })
+  }
 })

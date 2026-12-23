@@ -56,18 +56,23 @@ PIP's international poverty lines of the PPP year (\code{poverty_line}).
 
 Every table also has the survey (\code{pip_id}, \code{country_code},
 \code{surveyid_year}, \code{survey_acronym}, \code{welfare_type}, \code{module}),
-\code{reporting_level}, \code{ppp_column}, \code{ppp_year}, \code{version_id_deflated} (the
-price-adjusted version the row comes from) and \code{method} (a code that
-changes when the functions behind the number change). There is one set of
-rows per PPP column and reporting level. The whole file is reported at the
-level PFW gives in \code{survey_coverage}; a survey that PFW treats by area
-(such as China) also has rows for \code{rural} and \code{urban}.
+\code{coverage} (PFW's \code{survey_coverage} at calculation time), \code{reporting_level},
+\code{ppp_column}, \code{ppp_year}, \code{version_id_deflated} (the price-adjusted version)
+and \code{method} (a code that changes with the calculation). A survey by area
+has a result for each area. When coverage names a separate level, such as
+national, that level uses the whole file.
 
-A row is current when its price-adjusted version is the one the shared
-list names and its method has not changed. Only the others are calculated.
-Each estimate stands alone: when one fails for a file, the reason is
-reported, the file's other estimates and the other files go on, and the
-next run tries that one again.
+For each estimate, a file's rows are reused together only if the version
+in the shared list, the method and PFW coverage still match. Every level
+must have the same PPP columns, including the level named by coverage.
+Each level and column must have exactly the expected values, deciles or
+poverty lines, with no duplicates or missing values. Older tables without
+coverage are recalculated once.
+
+A PPP year without configured lines fails the file's poverty estimate.
+A failed estimate leaves no rows for that file and is tried again on the
+next run. Other estimates continue. Each selected table is saved even
+when empty. Other countries and unselected estimates keep their results.
 }
 \examples{
 \dontrun{

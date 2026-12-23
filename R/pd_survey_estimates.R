@@ -3,7 +3,6 @@
 #
 #   compute    function(welfare, weight, ppp_year) returning a list of
 #              vectors of one length: the value columns of the saved table.
-#              NULL when the estimate does not exist for that PPP year.
 #   functions  the functions of pipster and wbpip that make the number. When
 #              one of them changes, the estimate is calculated again.
 
@@ -29,7 +28,9 @@
       pipster::pipmd_median(welfare, weight)
     },
     functions = list(
-      pipster = c("pipmd_median", "pipmd_sorted", "pipmd_check_input"),
+      pipster = c(
+        "pipmd_median", "pipmd_sorted", "pipmd_check_input", "pipmd_finite"
+      ),
       wbpip = c("md_compute_median", "md_compute_lorenz")
     )
   ),
@@ -38,7 +39,9 @@
       pipster::pipmd_gini(welfare, weight)
     },
     functions = list(
-      pipster = c("pipmd_gini", "pipmd_sorted", "pipmd_check_input"),
+      pipster = c(
+        "pipmd_gini", "pipmd_sorted", "pipmd_check_input", "pipmd_finite"
+      ),
       wbpip = "md_compute_gini"
     )
   ),
@@ -47,7 +50,9 @@
       pipster::pipmd_mld(welfare, weight)
     },
     functions = list(
-      pipster = c("pipmd_mld", "pipmd_mean", "pipmd_check_input"),
+      pipster = c(
+        "pipmd_mld", "pipmd_mean", "pipmd_check_input", "pipmd_finite"
+      ),
       wbpip = "md_compute_mld"
     )
   ),
@@ -58,7 +63,7 @@
     functions = list(
       pipster = c(
         "pipmd_polarization", "pipmd_gini", "pipmd_mean", "pipmd_median",
-        "pipmd_sorted", "pipmd_check_input"
+        "pipmd_sorted", "pipmd_check_input", "pipmd_finite"
       ),
       wbpip = c(
         "md_compute_polarization", "md_compute_gini", "md_compute_median",
@@ -73,7 +78,8 @@
     },
     functions = list(
       pipster = c(
-        "pipmd_quantile_shares", "pipmd_sorted", "pipmd_check_input"
+        "pipmd_quantile_shares", "pipmd_sorted", "pipmd_check_input",
+        "pipmd_finite"
       ),
       wbpip = c("md_compute_cumulative_share", "md_compute_lorenz")
     )
@@ -81,15 +87,15 @@
   poverty = list(
     compute = function(welfare, weight, ppp_year) {
       lines <- .PD_POVERTY_LINES[[as.character(ppp_year)]]
-      if (is.null(lines)) {
-        return(NULL)
+      if (!length(lines)) {
+        rlang::abort(paste("No poverty lines configured for PPP year", ppp_year))
       }
       values <- pipster::pipmd_poverty(welfare, weight, povline = lines)
       names(values)[names(values) == "povline"] <- "poverty_line"
       values
     },
     functions = list(
-      pipster = c("pipmd_poverty", "pipmd_check_input"),
+      pipster = c("pipmd_poverty", "pipmd_check_input", "pipmd_finite"),
       wbpip = c(
         "md_compute_poverty_stats", "md_compute_fgt", "calc_fgt",
         "md_compute_watts", "watt_computation"
@@ -117,18 +123,23 @@
 #'
 #' Every table also has the survey (`pip_id`, `country_code`,
 #' `surveyid_year`, `survey_acronym`, `welfare_type`, `module`),
-#' `reporting_level`, `ppp_column`, `ppp_year`, `version_id_deflated` (the
-#' price-adjusted version the row comes from) and `method` (a code that
-#' changes when the functions behind the number change). There is one set of
-#' rows per PPP column and reporting level. The whole file is reported at the
-#' level PFW gives in `survey_coverage`; a survey that PFW treats by area
-#' (such as China) also has rows for `rural` and `urban`.
+#' `coverage` (PFW's `survey_coverage` at calculation time), `reporting_level`,
+#' `ppp_column`, `ppp_year`, `version_id_deflated` (the price-adjusted version)
+#' and `method` (a code that changes with the calculation). A survey by area
+#' has a result for each area. When coverage names a separate level, such as
+#' national, that level uses the whole file.
 #'
-#' A row is current when its price-adjusted version is the one the shared
-#' list names and its method has not changed. Only the others are calculated.
-#' Each estimate stands alone: when one fails for a file, the reason is
-#' reported, the file's other estimates and the other files go on, and the
-#' next run tries that one again.
+#' For each estimate, a file's rows are reused together only if the version
+#' in the shared list, the method and PFW coverage still match. Every level
+#' must have the same PPP columns, including the level named by coverage.
+#' Each level and column must have exactly the expected values, deciles or
+#' poverty lines, with no duplicates or missing values. Older tables without
+#' coverage are recalculated once.
+#'
+#' A PPP year without configured lines fails the file's poverty estimate.
+#' A failed estimate leaves no rows for that file and is tried again on the
+#' next run. Other estimates continue. Each selected table is saved even
+#' when empty. Other countries and unselected estimates keep their results.
 #'
 #' @param countries `NULL` (all countries, the default) or a character vector
 #'   of three-letter country codes. The rows of other countries are kept.
@@ -182,20 +193,16 @@ pd_survey_estimates <- function(
 
   # What is still missing: one row per file and estimate.
   plan <- data.table::CJ(row = seq_len(nrow(files)), estimate = estimates)
-  plan[, `:=`(
-    pip_id = files$pip_id[row],
-    version_id_deflated = files$version_id_deflated[row],
-    method = methods[estimate]
-  )]
+  plan[, pip_id := files$pip_id[row]]
   current <- lapply(saved, function(table) {
-    unique(table[, .(pip_id, version_id_deflated, method)])
+    unique(table[, .(pip_id)])
   }) |>
     data.table::rbindlist(idcol = "estimate")
   plan[, status := "calculated"]
   plan[
     current,
     status := "current",
-    on = .(estimate, pip_id, version_id_deflated, method)
+    on = .(estimate, pip_id)
   ]
   plan[, message := NA_character_]
 
@@ -284,16 +291,20 @@ pd_estimate_files <- function(master, countries) {
   )
   listed <- pd_release_pfw_keys(pfw, countries)
   files <- pd_release_processed_files(master, listed)
-  files <- files[pd_clean_store(pip_id) == "pip_pc"]
+  return(pd_estimate_inputs(files, pfw))
+}
 
-  coverage <- pfw[inpovcal == 1, .(
+# Use the same PFW coverage for the calculation and the release record.
+pd_estimate_inputs <- function(files, pfw) {
+  files <- files[pd_clean_store(pip_id) == "pip_pc"]
+  coverage <- data.table::as.data.table(pfw)[inpovcal == 1, .(
     country_code = toupper(as.character(country_code)),
     surveyid_year = as.integer(surveyid_year),
     survey_acronym = toupper(as.character(survey_acronym)),
     welfare_type = tolower(as.character(welfare_type)),
     coverage = tolower(as.character(survey_coverage))
   )]
-  keys <- names(listed)
+  keys <- setdiff(names(coverage), "coverage")
   files[
     coverage,
     coverage := i.coverage,
@@ -319,53 +330,128 @@ pd_estimate_method <- function(name) {
   })
   lines <- if (identical(name, "poverty")) .PD_POVERTY_LINES
 
-  return(pd_hash_object(
-    list(pd_canonical_function(estimate$compute), behind, lines)
-  ))
+  preparation <- lapply(
+    list(pd_estimate_file, pd_estimate_levels, data_level_column),
+    pd_canonical_function
+  )
+  return(pd_hash_object(list(
+    pd_canonical_function(estimate$compute), preparation, .data_level_columns,
+    behind, lines
+  )))
 }
 
 pd_estimate_id <- function(name) {
   paste0("estimate_", name)
 }
 
-# One saved estimate table. Of the chosen countries, only the rows that are
-# current stay: same price-adjusted version as in `files` and same method. A
-# table never holds a number whose input or method has changed.
-pd_estimate_read <- function(name, method, files, countries) {
-  id <- pd_estimate_id(name)
-  version <- stamp::st_latest(paste0(id, ".qs2"), alias = "pip_inv")
-  if (is.na(version) || !nzchar(version)) {
-    return(data.table::data.table(
-      pip_id = character(),
-      version_id_deflated = character(),
-      method = character()
-    ))
-  }
-  table <- data.table::as.data.table(
-    pipload::pip_read(id, alias = "pip_inv", verbose = FALSE)
+# A saved empty table distinguishes a run with no successes from a stage
+# that never ran. Its columns also let older tables acquire missing fields
+# without inventing coverage for files outside the run.
+pd_estimate_empty <- function(name) {
+  values <- switch(
+    name,
+    decile_shares = list(decile = integer(), share = numeric()),
+    poverty = list(
+      poverty_line = numeric(), headcount = numeric(), poverty_gap = numeric(),
+      poverty_severity = numeric(), watts = numeric()
+    ),
+    stats::setNames(list(numeric()), name)
   )
-  chosen <- if (is.null(countries)) {
-    rep(TRUE, nrow(table))
-  } else {
-    table$country_code %in% countries
-  }
-  listed <- files$version_id_deflated[match(table$pip_id, files$pip_id)]
-  current <- table$version_id_deflated %in% listed &
-    table$version_id_deflated == listed &
-    table$method == method
-
-  return(table[!chosen | current %in% TRUE])
+  data.table::data.table(
+    pip_id = character(), country_code = character(), surveyid_year = integer(),
+    survey_acronym = character(), welfare_type = character(),
+    module = character(),
+    coverage = character(), reporting_level = character(),
+    ppp_column = character(), ppp_year = integer(),
+    data.table::as.data.table(values),
+    version_id_deflated = character(), method = character()
+  )
 }
 
-# Save each table that has rows; the version of each, NA for an empty one.
+# Read exactly the version whose identifier and content hash will be recorded.
+pd_estimate_latest <- function(name) {
+  id <- pd_estimate_id(name)
+  versions <- stamp::st_versions(paste0(id, ".qs2"), alias = "pip_inv")
+  if (!nrow(versions)) {
+    return(NULL)
+  }
+  version <- versions$version_id[[1L]]
+  table <- pipload::pip_read(
+    id, version = version, alias = "pip_inv", verbose = FALSE
+  )
+  return(list(
+    version_id = version,
+    content_hash = versions$content_hash[[1L]],
+    table = data.table::rbindlist(
+      list(pd_estimate_empty(name), table), use.names = TRUE, fill = TRUE
+    )
+  ))
+}
+
+# One decision per file. A single bad row rules out the whole estimate.
+# Files with no rows are missing, so they have no invalid result to report.
+pd_estimate_invalid <- function(table, name, method, files, countries) {
+  if (!is.null(countries)) {
+    # A missing country label must not hide a row of a selected file.
+    table <- table[pip_id %in% files$pip_id | country_code %in% countries]
+  }
+  if (!nrow(table)) {
+    return(data.table::data.table(pip_id = character(), reason = character()))
+  }
+  at <- match(table$pip_id, files$pip_id)
+  version_ok <- table$version_id_deflated == files$version_id_deflated[at]
+  method_ok <- table$method == method
+  coverage_ok <- table$coverage == files$coverage[at]
+
+  # Count complete level-column pairs, then require their full cross product.
+  pairs <- table[, {
+    expected <- switch(
+      name,
+      decile_shares = 1:10,
+      poverty = .PD_POVERTY_LINES[[as.character(ppp_year[1L])]],
+      1L
+    )
+    actual <- switch(name, decile_shares = decile, poverty = poverty_line, .N)
+    .(
+      coverage = coverage[1L],
+      complete = !anyNA(.BY) && !anyNA(.SD) &&
+        .N == length(expected) && setequal(actual, expected) &&
+        !anyDuplicated(actual)
+    )
+  }, by = .(pip_id, reporting_level, ppp_column, ppp_year)]
+  pairs[, year := sub("^welfare_ppp_([0-9]{4}).*$", "\\1", ppp_column)]
+  checks <- pairs[, .(
+    complete = all(complete) && all(year == ppp_year) &&
+      .N == length(unique(reporting_level)) * length(unique(ppp_column)) &&
+      coverage[1L] %in% reporting_level
+  ), by = pip_id]
+  checks[, reason := data.table::fcase(
+    pip_id %in% table$pip_id[!version_ok %in% TRUE],
+    "from another price-adjusted version",
+    pip_id %in% table$pip_id[!method_ok %in% TRUE], "method",
+    pip_id %in% table$pip_id[!coverage_ok %in% TRUE], "coverage",
+    !complete, "incomplete",
+    default = NA_character_
+  )]
+  return(checks[!is.na(reason), .(pip_id, reason)])
+}
+
+pd_estimate_read <- function(name, method, files, countries) {
+  saved <- pd_estimate_latest(name)
+  if (is.null(saved)) {
+    return(pd_estimate_empty(name))
+  }
+  table <- saved$table
+  invalid <- pd_estimate_invalid(table, name, method, files, countries)
+  return(table[!pip_id %in% invalid$pip_id])
+}
+
+# Save even when the last file left or every calculation failed.
 pd_estimate_save <- function(tables) {
   vapply(
     names(tables),
     function(name) {
       table <- tables[[name]]
-      if (!nrow(table)) {
-        return(NA_character_)
-      }
       order <- intersect(
         c("pip_id", "reporting_level", "ppp_column", "decile", "poverty_line"),
         names(table)
@@ -418,7 +504,8 @@ pd_estimate_file <- function(file, wanted, methods) {
   }
 
   survey_columns <- file[, .(
-    pip_id, country_code, surveyid_year, survey_acronym, welfare_type, module
+    pip_id, country_code, surveyid_year, survey_acronym, welfare_type, module,
+    coverage
   )]
   levels <- pd_estimate_levels(survey, file$coverage)
   ppp_columns <- names(survey)[startsWith(names(survey), "welfare_ppp_")]
@@ -448,7 +535,7 @@ pd_estimate_file <- function(file, wanted, methods) {
           failures[[name]] <- paste0(
             column, ", ", level, ": ", conditionMessage(value)
           )
-        } else if (!is.null(value)) {
+        } else {
           values[[name]] <- c(values[[name]], list(data.table::data.table(
             survey_columns,
             reporting_level = level,
@@ -472,10 +559,8 @@ pd_estimate_file <- function(file, wanted, methods) {
   return(list(values = values, failures = failures))
 }
 
-# The rows of each reporting level of one price-adjusted file: the whole
-# file, and each area when PFW treats the survey by area. The price step
-# already gave the areas weights that add up to their population, so the
-# whole file is the pooled national distribution.
+# The price step gave each area weights that add up to its population,
+# so the whole file is the pooled distribution for national coverage.
 pd_estimate_levels <- function(survey, coverage) {
   levels <- stats::setNames(list(seq_len(nrow(survey))), coverage)
   level_column <- data_level_column(attr(survey, "pop_data_level"))
@@ -485,10 +570,9 @@ pd_estimate_levels <- function(survey, coverage) {
   area <- as.character(survey[[level_column]])
   areas <- sort(unique(area))
   if (length(areas) > 1L) {
-    levels <- c(
-      levels,
-      lapply(stats::setNames(nm = areas), function(one) which(area %in% one))
-    )
+    # When PFW names an area, use that area's rows once. Pooling under
+    # the same name would label the whole distribution as that area.
+    levels[areas] <- lapply(areas, function(one) which(area %in% one))
   }
 
   return(levels)

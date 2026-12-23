@@ -20,7 +20,9 @@ record. A version of the record (one string), as \code{\link[=pd_release_record]
 returns it, reads through that record.}
 }
 \value{
-The file, as saved.
+The saved file. For an estimate, only rows matching both the file
+ID and the price-adjusted version in this record are returned. This also
+works for tables saved before the \code{coverage} column was added.
 }
 \description{
 Reads exactly the version that the release record names. A file that is
