@@ -2,7 +2,7 @@
   "schemaVersion": "compound-gpid-active-state-v1",
   "updatedAt": "2026-12-07T19:12:42Z",
   "workflow": "/cg-work",
-  "status": "handoff",
+  "status": "blocked",
   "branch": "fix/arrow-schema-repair-prevention",
   "plan": ".cg-docs/plans/2026-12-07-arrow-schema-repair-prevention.md",
   "executionReport": ".cg-docs/work-reports/2026-12-07-arrow-schema-repair-prevention.md",
@@ -12,7 +12,9 @@
     {"id": "V3", "status": "passed"},
     {"id": "V4", "status": "passed"}
   ],
-  "unresolvedDecisions": [],
+  "unresolvedDecisions": [
+    {"id": "D2", "summary": "Decide the intended release-wide education category contract before regeneration", "blocking": true}
+  ],
   "artifactRefs": [],
   "nextCommand": "/cg-work phase2"
 }
