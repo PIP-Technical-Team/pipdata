@@ -8,7 +8,7 @@ pd_survey_estimates(
   countries = NULL,
   master = NULL,
   estimates = names(.PD_ESTIMATES),
-  workers = 1L,
+  workers = pd_workers(),
   save_every = 200L,
   verbose = getOption("pipdata.verbose", default = TRUE)
 )

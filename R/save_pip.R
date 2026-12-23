@@ -129,6 +129,39 @@ pd_log_clean_save <- function(pip_id, store, version_id) {
   )
 }
 
+# Rows of pipdata's log. A copy of the session returns the rows it added
+# (pd_log_since()) and the main session adds them to its own log
+# (pd_log_replay()). Without the captured arguments: those can be the survey.
+pd_log_count <- function() {
+  log <- tryCatch(pipfun::log_get("pipdata_log"), error = function(e) NULL)
+  return(NROW(log))
+}
+
+pd_log_since <- function(count) {
+  log <- tryCatch(pipfun::log_get("pipdata_log"), error = function(e) NULL)
+  if (NROW(log) <= count) {
+    return(NULL)
+  }
+  rows <- data.table::as.data.table(log)[seq.int(count + 1L, NROW(log))]
+  return(rows[, c("event", "message", "logmeta"), with = FALSE])
+}
+
+pd_log_replay <- function(rows) {
+  for (i in seq_len(NROW(rows))) {
+    tryCatch(
+      pipfun::log_add(
+        event = rows$event[[i]],
+        message = rows$message[[i]],
+        name = "pipdata_log",
+        args = list(),
+        logmeta = rows$logmeta[[i]]
+      ),
+      error = function(e) invisible(FALSE)
+    )
+  }
+  invisible(NULL)
+}
+
 pd_save_receipt <- function(x, id, alias, verbose = FALSE, lease = NULL) {
   if (!is.null(lease)) pd_lease_assert(lease)
   attempted_hash <- stamp::st_hash_obj(x)

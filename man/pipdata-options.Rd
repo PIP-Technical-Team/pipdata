@@ -52,6 +52,11 @@ namespace; it never replaces release, identity, and alias-root isolation.
 \strong{\code{pipdata.manifest_checkpoint_seconds}} (60) bound verified checkpoint
 batches. Stamp remains the artifact version store; this manifest stores
 rebuildable dependency provenance.
+
+\strong{\code{pipdata.workers}} (\code{integer}, default 1): how many surveys the clean,
+metadata, deflation and estimates steps work on at the same time. Copies of
+the R session read, calculate and save; the main session alone records.
+Always 1 on Windows, which cannot copy a running session.
 }
 
 \keyword{internal}

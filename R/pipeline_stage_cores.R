@@ -168,11 +168,8 @@ pd_run_clean_stage_prepared <- function(
   active_started <- NULL
   primary <- NULL
 
-  # Clean one survey and save its files. A survey that fails is recorded here
-  # and the next one goes on.
-  clean_one <- function(action) {
-    active_id <<- action$entity_id[[1L]]
-    active_started <<- Sys.time()
+  # Clean one survey and save its files.
+  prepare_one <- function(action) {
     inv_row <- inv[survey_id == action$survey_id[[1L]]]
     if (nrow(inv_row) != 1L) {
       rlang::abort(
@@ -183,6 +180,19 @@ pd_run_clean_stage_prepared <- function(
     result <- pd_execute_clean(
       action, inv_row, execution, recode_spec, verbose
     )
+    # The household data are not needed any more.
+    result$metadata <- NULL
+
+    return(result)
+  }
+
+  # Record one cleaned survey. A survey that fails is recorded here and the
+  # next one goes on.
+  clean_one <- function(action, result) {
+    active_id <<- action$entity_id[[1L]]
+    active_started <<- Sys.time()
+    force(result)
+    active_started <<- attr(result, "started_at") %||% active_started
     if (!isTRUE(result$success)) {
       if (is.null(result$condition)) {
         rlang::abort(
@@ -221,7 +231,6 @@ pd_run_clean_stage_prepared <- function(
       )
       pending_started[[active_id]] <<- active_started
     }
-    # The household data are not needed any more.
     result <- list(success = isTRUE(result$success))
     gc(verbose = FALSE)
     active_id <<- NULL
@@ -283,6 +292,7 @@ pd_run_clean_stage_prepared <- function(
     if (nrow(runnable)) {
       pd_run_checkpoint_batches(
         lapply(seq_len(nrow(runnable)), function(i) runnable[i]),
+        prepare = prepare_one,
         worker = clean_one,
         checkpoint = record_pending,
         checkpoint_n = options$checkpoint_size,
@@ -408,10 +418,8 @@ pd_run_metadata_stage_prepared <- function(
     if (length(runnable)) {
       pd_run_checkpoint_batches(
       runnable,
-      worker = function(action) {
-        active_id <<- action$entity_id[[1L]]
-        active_started <<- Sys.time()
-        result <- tryCatch(
+      prepare = function(action) {
+        tryCatch(
           {
             pd_assert_action_inputs(action)
             pd_execute_metadata(
@@ -434,6 +442,12 @@ pd_run_metadata_stage_prepared <- function(
             )
           }
         )
+      },
+      worker = function(action, result) {
+        active_id <<- action$entity_id[[1L]]
+        active_started <<- Sys.time()
+        force(result)
+        active_started <<- attr(result, "started_at") %||% active_started
         if (!isTRUE(result$success)) {
           # A metadata file that could not be saved is a failure of that
           # survey only: it is recorded and the run goes on.

@@ -246,13 +246,17 @@ pd_run_deflate_stage_prepared <- function(
     active_started <- NULL
     run <- function() pd_run_checkpoint_batches(
       action_rows,
-      worker = function(action) {
-        stamp <- Sys.time()
-        active_id <<- action$pip_id
-        active_started <<- stamp
+      prepare = function(action) {
         attr(action, "lease") <- execution$lease
         attr(action, "execution") <- execution
-        worker_result <- pd_execute_deflate(action, verbose)
+        pd_execute_deflate(action, verbose)
+      },
+      worker = function(action, worker_result) {
+        active_id <<- action$pip_id
+        active_started <<- Sys.time()
+        force(worker_result)
+        stamp <- attr(worker_result, "started_at") %||% active_started
+        active_started <<- stamp
         if (isTRUE(worker_result$success)) {
           pending_ids <<- c(pending_ids, action$pip_id)
           pending_started[[action$pip_id]] <<- stamp
