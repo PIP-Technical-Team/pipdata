@@ -568,12 +568,10 @@ dlw_validation_engine <- function(dlw_data, svy_id, module) {
     validation_record <- data.table::rbindlist(list(validation_record, dup_row), fill = TRUE, ignore.attr = TRUE)
   }
 
-  # The count of violations is a whole number. When every check passes there
-  # is no count and the column arrives as a logical NA; keep one type, so that
-  # the reports of different surveys can be combined.
-  if (is.logical(validation_record[["num.violations"]])) {
-    validation_record[, num.violations := as.integer(num.violations)]
-  }
+  # The count of violations is a whole number, whatever data.validator wrote:
+  # a logical NA when every check passes, a decimal 1 when a check could not
+  # be evaluated. One type lets the reports of all surveys be combined.
+  validation_record[, num.violations := as.integer(num.violations)]
 
   # Two entries of the specification can run the same check on one variable
   # (for example `welfare_type` matches a numeric and a character pattern).

@@ -64,6 +64,20 @@ test_that("num.violations is integer whether or not every check passes", {
   expect_type(pd_env_get("validation_report")$num.violations, "integer")
 })
 
+test_that("num.violations is integer when a check could not be evaluated", {
+  withr::defer(cleanup_env())
+  cleanup_env()
+  # data.validator writes a decimal 1 for a check that stopped with an error.
+  original <- get_results
+  local_mocked_bindings(get_results = function(...) {
+    results <- original(...)
+    results$num.violations <- 1
+    results
+  })
+  dlw_validation_engine(make_skip_data(), "test_not_evaluated", "skip")
+  expect_type(pd_env_get("validation_report")$num.violations, "integer")
+})
+
 test_that("reports of an all-pass survey and a failing survey can be combined", {
   withr::defer(cleanup_env())
   cleanup_env()
