@@ -31,6 +31,9 @@ pd_synth_abort <- function(message, pip_id) {
 
 #' Turn the GROUP files of one cleaned survey into synthetic data
 #'
+#' Each area's synthetic incomes must be finite. After negative incomes
+#' become zero, the weighted mean must be within 0.1% of the daily gdm mean.
+#'
 #' @param clean Named list of cleaned tables, as returned by [pd_dlw_clean()].
 #' @param gdm The auxiliary table `gdm`: survey means of grouped data, one row
 #'   per country, year, reporting level and welfare type.
@@ -114,14 +117,15 @@ pd_synth_group_file <- function(gd, gdm, pip_id) {
         )
       }
     )
-    pd_check_synth_area(synth, daily_mean, level, pip_id)
     # In a very unequal survey the curve fitted to the points can start with a
     # negative slope, that is, with a few negative incomes. They stay in the
     # data as zero, because they are people. Deflation then raises them, with
     # every other very low income, to the minimum of the PPP round
     # (get_welfare_ppp()), as in production
     # (pip_ingestion_pipeline R/from_gd_2_synth.R:294-303).
-    synth[welfare < 0, welfare := 0]
+    # Leave non-finite values visible to the check, including negative infinity.
+    synth[is.finite(welfare) & welfare < 0, welfare := 0]
+    pd_check_synth_area(synth, daily_mean, level, pip_id)
     # A file without area that took an urban or rural gdm mean is labelled
     # with that area: the check before saving wants an area in a subnational
     # survey.

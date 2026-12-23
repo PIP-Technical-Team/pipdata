@@ -349,3 +349,32 @@ test_that("PFW use_groupdata decides whether a GROUP survey is saved", {
   expect_identical(nrow(unused$receipts), 0L)
   expect_match(unused$condition$message, "use_groupdata is not 1")
 })
+
+test_that("the synthetic mean is checked on the incomes that will be saved", {
+  low <- -1
+  high <- 3
+  local_mocked_bindings(
+    sd_create_synth_vector = function(welfare, population, mean, nobs) {
+      data.table::data.table(welfare = c(low, high) * mean, weight = 1)
+    },
+    .package = "wbpip"
+  )
+  clean <- list(X = synth_test_group_table())
+  # Before replacing the negative value the mean is exact. After it the
+  # mean is 50 percent too high.
+  expect_error(
+    pd_synth_group_files(clean, synth_test_gdm()),
+    "Synthetic mean", class = "pipdata_clean_validation_error"
+  )
+  high <- 2.001
+  low <- -0.001
+  out <- pd_synth_group_files(clean, synth_test_gdm())
+  expect_equal(out$X$welfare, c(0, 2.001 * (300 * 12 / 365)))
+  high <- 2
+  for (low in c(NA_real_, NaN, Inf, -Inf)) {
+    expect_error(
+      pd_synth_group_files(clean, synth_test_gdm()),
+      "not all finite", class = "pipdata_clean_validation_error"
+    )
+  }
+})
