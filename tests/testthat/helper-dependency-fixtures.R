@@ -405,7 +405,9 @@ c4_pipeline_run <- function(
       counters$faulted <- TRUE
       rlang::abort(
         paste("Injected public pipeline fault:", point),
-        class = "pipeline_public_fault", fault_point = point
+        # A crash of the run, not a problem of one survey.
+        class = c("pipeline_public_fault", "pipdata_checkpoint_public_fault"),
+        fault_point = point
       )
     }
     invisible(NULL)

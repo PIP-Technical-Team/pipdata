@@ -114,9 +114,9 @@ test_that("a GROUP file without its gdm mean fails with a recorded reason", {
     pd_synth_group_files(clean, NULL),
     class = "pipdata_clean_validation_error"
   )
-  expect_true(
-    "pipdata_clean_validation_error" %in% .PD_CLEAN_RECOVERABLE_CLASSES
-  )
+  # The run records it and goes on with the next survey.
+  failure <- rlang::catch_cnd(pd_synth_group_files(clean, NULL))
+  expect_false(pd_is_run_failure(failure))
 })
 
 test_that("synthetic data far from the gdm mean are refused", {

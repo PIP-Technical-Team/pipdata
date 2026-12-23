@@ -397,18 +397,17 @@ test_that("clean worker rejects output-defined IDs before artifact writes", {
     .package = "pipdata"
   )
 
-  expect_error(
-    pd_execute_clean(
-      action,
-      data.table::data.table(
-        survey_id = "survey",
-        status = "valid",
-        data_available = "Yes"
-      ),
-      execution,
-      recode_spec = list()
+  result <- pd_execute_clean(
+    action,
+    data.table::data.table(
+      survey_id = "survey",
+      status = "valid",
+      data_available = "Yes"
     ),
-    class = "pipdata_clean_output_incomplete"
+    execution,
+    recode_spec = list()
   )
+  expect_false(result$success)
+  expect_match(result$condition$message, "accepted expected PIP IDs")
   expect_identical(writes, 0L)
 })

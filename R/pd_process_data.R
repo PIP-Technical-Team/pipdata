@@ -190,6 +190,8 @@ pd_process_data <- function(
 }
 
 pd_invalidate_failed_action <- function(master, action, emit_log = TRUE) {
+  # `action` failed: its saved output, and what was built from it, no longer
+  # belongs to the release, so the shared list stops pointing to them.
   out <- data.table::copy(data.table::as.data.table(master))
   stage <- action$stage[[1L]]
   ids <- if (stage == "clean") {
@@ -204,6 +206,9 @@ pd_invalidate_failed_action <- function(master, action, emit_log = TRUE) {
     deflate = c("version_id_deflated", "content_hash_deflated", "deflated")
   )
   for (column in intersect(columns, names(out))) {
+    if (column == "deflated") {
+      ids <- ids[out[[column]][ids] %in% TRUE]
+    }
     value <- if (column == "deflated") FALSE else NA
     data.table::set(out, i = ids, j = column, value = value)
   }
@@ -251,6 +256,7 @@ pd_execute_clean <- function(action, inv_row, execution, recode_spec,
                              verbose = FALSE) {
   survey_id <- action$survey_id[[1L]]
   result <- tryCatch({
+    pd_assert_action_inputs(action)
     .assert_clean_eligible_inv_row(inv_row)
     df <- inv_dlw_load(inv_row)
     merged <- pd_cpfw_merge(df, execution$snapshot$aux$objects$pfw)
@@ -260,7 +266,10 @@ pd_execute_clean <- function(action, inv_row, execution, recode_spec,
     # GROUP files: Lorenz points become synthetic data at the gdm mean.
     clean <- pd_synth_group_files(clean, execution$snapshot$aux$objects$gdm)
     pd_validate_clean_output(clean)
-    metadata <- pd_aux_attr(clean, execution$snapshot$aux$objects)
+    # The survey's own attributes only. CPI, PPP and the other values are
+    # added by the metadata step, so a survey without a CPI value is still
+    # formatted and saved.
+    metadata <- pd_aux_attr(clean, list())
     expected <- pd_assert_clean_output_set(
       action$expected_pip_ids[[1L]], clean, metadata
     )
@@ -316,7 +325,7 @@ pd_execute_clean <- function(action, inv_row, execution, recode_spec,
          expected_pip_ids = expected, receipts = receipts,
          metadata = metadata)
   }, error = function(e) {
-    if (!pd_condition_allowlisted(e, .PD_CLEAN_RECOVERABLE_CLASSES)) {
+    if (pd_is_run_failure(e)) {
       rlang::cnd_signal(e)
     }
     root <- pd_condition_root(e)

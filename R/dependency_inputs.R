@@ -1,3 +1,19 @@
+# GDP and private consumption are kept with a survey for later use (lineup
+# years). No step up to price adjustment reads them, so a country and year
+# without a value is left without one; it is not an error.
+.PD_OPTIONAL_MEASURES <- c("gdp", "pce")
+
+# Stop because of the inputs of one survey, for example no CPI value for its
+# year. The class "pipdata_entity_input_error" says that the problem belongs
+# to that survey, so the run records it and goes on with the others.
+pd_entity_input_abort <- function(message, class) {
+  rlang::abort(
+    message,
+    class = c("pipdata_entity_input_error", class),
+    call = NULL
+  )
+}
+
 pd_canonical_projection <- function(x, keys, columns = names(x)) {
   dt <- data.table::as.data.table(data.table::copy(x))
   missing <- setdiff(c(keys, columns), names(dt))
@@ -200,7 +216,7 @@ pd_exact_pfw_projection <- function(row, pfw, pip_id = NULL) {
       toupper(survey_acronym) == keys$survey_acronym & inpovcal == 1
   ]
   if (!nrow(selected)) {
-    rlang::abort(
+    pd_entity_input_abort(
       "No exact PFW output mapping exists.",
       class = "pipdata_dependency_input_missing"
     )
@@ -208,7 +224,7 @@ pd_exact_pfw_projection <- function(row, pfw, pip_id = NULL) {
   selected[, welfare_type := tolower(as.character(welfare_type))]
   if (anyNA(selected$welfare_type) || any(!nzchar(selected$welfare_type)) ||
       anyDuplicated(selected$welfare_type)) {
-    rlang::abort(
+    pd_entity_input_abort(
       "PFW output mappings are ambiguous by welfare type.",
       class = "pipdata_dependency_input_ambiguous"
     )
@@ -228,7 +244,7 @@ pd_exact_pfw_projection <- function(row, pfw, pip_id = NULL) {
     wanted <- toupper(pip_id)
     projection <- projection[toupper(cache_id) == wanted]
     if (nrow(projection) != 1L || !identical(expected[expected == wanted], wanted)) {
-      rlang::abort(
+      pd_entity_input_abort(
         "The PIP ID does not resolve to one exact PFW row.",
         class = "pipdata_dependency_input_ambiguous"
       )
@@ -261,7 +277,7 @@ pd_resolve_data_levels <- function(pfw_row) {
   domains <- paste0(measures, "_domain")
   if (nrow(pfw_row) != 1L || !all(domains %in% names(pfw_row)) ||
       anyNA(pfw_row[, ..domains])) {
-    rlang::abort(
+    pd_entity_input_abort(
       "PFW lacks exact auxiliary domain values.",
       class = c("pipdata_dependency_input_missing", "piperr", "dom_var")
     )
@@ -271,7 +287,7 @@ pd_resolve_data_levels <- function(pfw_row) {
   }, integer(1))
   names(values) <- measures
   if (any(!values %in% c(1L, 2L))) {
-    rlang::abort(
+    pd_entity_input_abort(
       "PFW has unsupported auxiliary domain values.",
       class = "pipdata_dependency_input_ambiguous"
     )
@@ -301,7 +317,7 @@ pd_resolve_data_levels <- function(pfw_row) {
   invalid_subnational_vars <- any(values[c("cpi", "ppp")] == 2L) &&
     (length(vars) != 2L || !all(vars == "urban"))
   if (mismatched_vars || invalid_subnational_vars) {
-    rlang::abort(
+    pd_entity_input_abort(
       "CPI and PPP domain variables do not agree on the supported domain.",
       class = c(
         "pipdata_dependency_domain_mismatch",
@@ -354,7 +370,10 @@ pd_aux_component_projection <- function(measure, aux, keys, pfw_row) {
   }
   filtered <- filter_aux_data(measure, aux, keys)
   if (!nrow(filtered)) {
-    rlang::abort(
+    if (measure %in% .PD_OPTIONAL_MEASURES) {
+      return(NULL)
+    }
+    pd_entity_input_abort(
       paste("Missing exact", measure, "projection."),
       class = "pipdata_dependency_input_missing"
     )
@@ -362,7 +381,7 @@ pd_aux_component_projection <- function(measure, aux, keys, pfw_row) {
   value <- create_attr(measure, filtered)
   if (is.null(names(value)) || anyNA(names(value)) ||
       any(!nzchar(names(value))) || anyDuplicated(names(value))) {
-    rlang::abort(
+    pd_entity_input_abort(
       paste("Ambiguous exact", measure, "projection."),
       class = "pipdata_dependency_input_ambiguous"
     )
@@ -570,6 +589,9 @@ pd_entity_input_state <- function(snapshot, row, stage, measures) {
       projection <- pd_aux_component_projection(
         measure, source, keys, pfw$data
       )
+      if (is.null(projection)) {
+        return(NULL)
+      }
       aux_projection[[measure]] <<- projection$value
       receipt <- pd_aux_catalog_version(snapshot, measure)
       data.table::data.table(
@@ -592,6 +614,50 @@ pd_entity_input_state <- function(snapshot, row, stage, measures) {
     expected_pip_ids = pfw$expected_pip_ids,
     aux_projection = aux_projection
   ))
+}
+
+# The same state for planning, where a survey with a missing or repeated input
+# must not stop the others: it gets a state with no inputs and the reason in
+# `input_error`. Its action then fails in its own stage, with that reason
+# (see pd_assert_action_inputs()).
+pd_entity_plan_state <- function(snapshot, row, stage, measures) {
+  tryCatch(
+    c(
+      pd_entity_input_state(snapshot, row, stage, measures),
+      list(input_error = NA_character_)
+    ),
+    pipdata_entity_input_error = function(cnd) {
+      pd_empty_input_state(input_error = conditionMessage(cnd))
+    }
+  )
+}
+
+pd_empty_input_state <- function(input_error = NA_character_) {
+  list(
+    input_rows = data.table::data.table(
+      stage = character(), entity_id = character(), name = character(),
+      version_id = character(), content_hash = character()
+    ),
+    input_hash = NA_character_,
+    legacy_input_hash = NA_character_,
+    legacy_input_version = NA_character_,
+    expected_pip_ids = character(),
+    aux_projection = list(),
+    input_error = input_error
+  )
+}
+
+# Fail an action whose survey had no usable inputs in planning.
+pd_assert_action_inputs <- function(action) {
+  reason <- if ("input_error" %in% names(action)) {
+    action$input_error[[1L]]
+  } else {
+    NA_character_
+  }
+  if (!is.na(reason)) {
+    pd_entity_input_abort(reason, class = "pipdata_dependency_input_missing")
+  }
+  invisible(action)
 }
 
 pd_input_change_reason <- function(stage, name) {

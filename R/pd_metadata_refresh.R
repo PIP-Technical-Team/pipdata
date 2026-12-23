@@ -45,6 +45,9 @@ pd_metadata_refresh <- function(
   allowed <- c("cpi", "ppp", "pop", "gdp", "pce")
   aux <- aux_projection[intersect(names(aux_projection), allowed)]
   result <- metadata
+  # An optional value that the auxiliary data no longer holds is dropped.
+  gone <- setdiff(.PD_OPTIONAL_MEASURES, c(names(aux), required_measures))
+  result[gone] <- NULL
   for (name in names(aux)) result[[name]] <- aux[[name]]
   attr(result, "pip_id") <- pip_id
   result

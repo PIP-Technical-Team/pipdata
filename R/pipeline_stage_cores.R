@@ -64,8 +64,29 @@ pd_condition_root <- function(cnd) {
   cnd
 }
 
-pd_condition_allowlisted <- function(cnd, allowed) {
-  any(class(pd_condition_root(cnd)) %in% allowed)
+# Is this error a failure of the run, or of one survey only?
+#
+# The run never stops for one survey: its failure is recorded and the run goes
+# on (SYSTEM_DESIGN.md, Decided). Only a failure of the run itself stops it:
+# the lock was lost, or the run's own record, plan, code or checkpoint is not
+# what the run started from. Going on then could write a wrong record.
+.PD_RUN_FAILURE_PATTERN <-
+  "^pipdata_(manifest|dependency|checkpoint|fingerprint|failed_invalidation)_"
+
+pd_is_run_failure <- function(cnd) {
+  if (pd_is_pipeline_cancellation(cnd)) {
+    return(TRUE)
+  }
+  while (!is.null(cnd)) {
+    if (inherits(cnd, "pipdata_entity_input_error")) {
+      return(FALSE)
+    }
+    if (any(grepl(.PD_RUN_FAILURE_PATTERN, class(cnd)))) {
+      return(TRUE)
+    }
+    cnd <- cnd$parent
+  }
+  return(FALSE)
 }
 
 pd_is_pipeline_cancellation <- function(cnd) {
@@ -126,18 +147,6 @@ pd_terminalize_stage_outcome <- function(
   data.table::setorder(outcome$units, stage, entity_id)
   return(outcome)
 }
-
-# Errors of one survey that the clean step records before it goes on with
-# the next survey. The last one is a cleaned survey that could not be saved.
-.PD_CLEAN_RECOVERABLE_CLASSES <- c(
-  "yr_wrng", "report_lvl", "info_pfw", "no_unq_pfw", "no_wlf_tp",
-  "dom_var", "alt_welf_issue", "gd_type_miss",
-  "pipdata_clean_validation_error", "pipdata_clean_receipt_invalid"
-)
-
-.PD_METADATA_RECOVERABLE_CLASSES <- c(
-  "report_lvl", "no_wlf_tp", "dom_var", "pipdata_metadata_entity_error"
-)
 
 pd_run_clean_stage_prepared <- function(
   execution, actions, run_id, context, master, inv, options,
@@ -371,13 +380,14 @@ pd_run_metadata_stage_prepared <- function(
         active_id <<- action$entity_id[[1L]]
         active_started <<- Sys.time()
         result <- tryCatch(
-          pd_execute_metadata(
-            action, execution$snapshot, execution, NULL, verbose
-          ),
+          {
+            pd_assert_action_inputs(action)
+            pd_execute_metadata(
+              action, execution$snapshot, execution, NULL, verbose
+            )
+          },
           error = function(cnd) {
-            if (!pd_condition_allowlisted(
-              cnd, .PD_METADATA_RECOVERABLE_CLASSES
-            )) {
+            if (pd_is_run_failure(cnd)) {
               rlang::cnd_signal(cnd)
             }
             list(

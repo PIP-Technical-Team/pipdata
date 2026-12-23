@@ -58,3 +58,20 @@ test_that("with no price table, the clean step keeps only the file's attributes"
     c("names", "class", "country_code", "welfare_type")
   )
 })
+
+test_that("only GDP and private consumption may be missing for a survey", {
+  survey <- list(country_code = "AAA", surveyid_year = 2010L)
+  aux <- data.table::data.table(
+    country_code = "BBB", year = 2010L, reporting_level = "national",
+    pce = 1, pop = 1
+  )
+
+  expect_identical(
+    add_attr(survey, "pce", aux, c("country_code", "year")), survey
+  )
+  failure <- rlang::catch_cnd(
+    add_attr(survey, "pop", aux, c("country_code", "year"))
+  )
+  expect_s3_class(failure, "pipdata_dependency_input_missing")
+  expect_false(pd_is_run_failure(failure))
+})

@@ -371,7 +371,7 @@ test_that("prepared metadata core accounts for cached and blocked nodes", {
   expect_identical(worker_calls, 0L)
 })
 
-test_that("prepared metadata core lets unknown worker conditions escape", {
+test_that("a failure of the run stops the metadata step", {
   action <- data.table::data.table(
     stage = "metadata", entity_id = "P1", survey_id = "S1", pip_id = "P1",
     action = "refresh", input_hash = "input", code_hash = "code",
@@ -386,7 +386,7 @@ test_that("prepared metadata core lets unknown worker conditions escape", {
   ))
   testthat::local_mocked_bindings(
     pd_execute_metadata = function(...) {
-      rlang::abort("unknown metadata failure", class = "unknown_metadata_failure")
+      rlang::abort("lock lost", class = "pipdata_manifest_lease_lost")
     },
     .package = "pipdata"
   )
@@ -402,7 +402,7 @@ test_that("prepared metadata core lets unknown worker conditions escape", {
       ),
       options = pd_pipeline_options(), verbose = FALSE
     ),
-    class = "unknown_metadata_failure"
+    class = "pipdata_manifest_lease_lost"
   )
 })
 
@@ -618,4 +618,34 @@ test_that("metadata that could not be saved fails that survey only", {
     out$outcome$errors[[1L]]$message, "permission denied", fixed = TRUE
   )
   expect_no_error(validate_stage_units(out$outcome$units))
+})
+
+test_that("an optional value that is gone from the source is dropped", {
+  base <- list(
+    cpi = c("2021_national" = 1), ppp = c("p_national" = 1),
+    pop = c("2010_national" = 1), pce = c("2010_national" = 5),
+    country = "COL"
+  )
+  out <- pd_metadata_refresh(base, base["cpi"], "P1")
+
+  expect_null(out$pce)
+  expect_identical(out$pop, base$pop)
+  expect_identical(out$country, "COL")
+})
+
+test_that("only a failure of the run itself stops the run", {
+  stops <- function(...) {
+    pd_is_run_failure(rlang::catch_cnd(rlang::abort("x", ...)))
+  }
+  expect_true(stops(class = "pipdata_manifest_lease_lost"))
+  expect_true(stops(class = "pipdata_dependency_snapshot_stale"))
+  expect_true(stops(class = "pipdata_checkpoint_unverified"))
+  expect_true(stops(parent = rlang::catch_cnd(
+    rlang::abort("y", class = "pipdata_manifest_parent_changed")
+  )))
+  expect_false(stops())
+  expect_false(stops(class = "pipdata_clean_validation_error"))
+  expect_false(stops(class = c(
+    "pipdata_entity_input_error", "pipdata_dependency_input_missing"
+  )))
 })

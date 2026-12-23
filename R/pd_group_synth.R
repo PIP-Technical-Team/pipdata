@@ -20,7 +20,7 @@
 .PD_GDM_MONTHLY_TO_DAILY <- 12 / 365
 
 # Abort with the class the clean step records before it goes on with the
-# next survey (R/pipeline_stage_cores.R, .PD_CLEAN_RECOVERABLE_CLASSES).
+# next survey (pd_is_run_failure() in R/pipeline_stage_cores.R).
 pd_synth_abort <- function(message, pip_id) {
   rlang::abort(
     message,

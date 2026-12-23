@@ -41,7 +41,7 @@ test_that("authoritative deflation uses only exact pinned inputs", {
   expect_identical(result$metadata_hash, "mh")
 })
 
-test_that("authoritative deflation fails closed on incomplete actions", {
+test_that("deflation never reads the newest file for an incomplete action", {
   action <- deflation_action()[, content_hash_metadata := NULL]
   latest_called <- FALSE
   testthat::local_mocked_bindings(
@@ -51,25 +51,35 @@ test_that("authoritative deflation fails closed on incomplete actions", {
     },
     .package = "pipdata"
   )
-  expect_error(
-    pd_execute_deflate(action, FALSE),
-    class = "pipdata_deflation_action_invalid"
-  )
+  result <- pd_execute_deflate(action, FALSE)
+  expect_false(result$success)
+  expect_match(result$condition$message, "lacks exact input receipts")
   expect_false(latest_called)
 })
 
-test_that("unknown worker errors fail closed", {
+test_that("a failure of the run stops the price step", {
   action <- deflation_action()
   testthat::local_mocked_bindings(
     pd_deflation_exact_strict = function(...) rlang::abort(
-      "unexpected fence failure", class = "unrecognized_storage_failure"
+      "lock lost", class = "pipdata_manifest_lease_lost"
     ),
     .package = "pipdata"
   )
   expect_error(
     pd_execute_deflate(action, FALSE),
-    class = "unrecognized_storage_failure"
+    class = "pipdata_manifest_lease_lost"
   )
+})
+
+test_that("any other error in one survey is recorded, not raised", {
+  action <- deflation_action()
+  testthat::local_mocked_bindings(
+    pd_deflation_exact_strict = function(...) stop("odd survey"),
+    .package = "pipdata"
+  )
+  result <- pd_execute_deflate(action, FALSE)
+  expect_false(result$success)
+  expect_match(result$condition$message, "odd survey")
 })
 
 test_that("legacy single-survey deflation adapter remains compatible", {

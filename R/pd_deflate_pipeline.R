@@ -432,6 +432,14 @@ pd_persist_failed_invalidation <- function(execution, master, action,
   } else {
     invalidate(master, action)
   }
+  # The shared list did not point to an output of this action: there is
+  # nothing to take back, so nothing is written.
+  if (identical(
+    pd_canonical_snapshot_table(candidate),
+    pd_canonical_snapshot_table(master)
+  )) {
+    return(list(candidate = master, execution = execution))
+  }
   advanced_receipts <- data.table::data.table()
   assert_fence <- function() {
     fence <- pd_assert_execution_fence
@@ -503,6 +511,7 @@ pd_execute_deflate <- function(inv_row, verbose) {
 
   tryCatch(
     expr = {
+      pd_assert_action_inputs(inv_row)
       required <- c("version_id_data", "version_id_metadata",
                     "content_hash_data", "content_hash_metadata")
       if (!all(required %in% names(inv_row)) ||
@@ -564,7 +573,7 @@ pd_execute_deflate <- function(inv_row, verbose) {
              code_hash = inv_row$code_hash), receipt)
     },
     piperr = function(cnd) {
-      if (pd_deflate_fatal_condition(cnd)) stop(cnd)
+      if (pd_is_run_failure(cnd)) stop(cnd)
       # cli/pipload conditions carry the specific class first (e.g.
       # c("load_deflation_aux", "piperr", ...)); extract it so the type
       # summary triages the real failure, not the shared "piperr" marker.
@@ -582,7 +591,7 @@ pd_execute_deflate <- function(inv_row, verbose) {
       ))
     },
     error = function(cnd) {
-      if (pd_deflate_fatal_condition(cnd)) stop(cnd)
+      if (pd_is_run_failure(cnd)) stop(cnd)
       original_cnd <- cnd
       while (!is.null(original_cnd$parent)) original_cnd <- original_cnd$parent
       if (inherits(original_cnd, "piperr")) {
@@ -606,14 +615,6 @@ pd_execute_deflate <- function(inv_row, verbose) {
       ))
     }
   )
-}
-
-pd_deflate_fatal_condition <- function(cnd) {
-  recoverable <- c(
-    "validate_deflation_input", "load_deflation_aux", "pd_deflation_exact",
-    "pd_deflation", "add_ppp", "add_cpi", "adjust_population"
-  )
-  !any(class(cnd) %in% recoverable)
 }
 
 deflate_one <- function(inv_row, verbose) {

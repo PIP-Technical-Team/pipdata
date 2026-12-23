@@ -1622,6 +1622,65 @@ test_that("recoverable stage failures retry before descendants on fresh calls", 
   }
 })
 
+test_that("a survey without a CPI value fails alone and the others go on", {
+  fixture <- c4_pipeline_fixture()
+  c4_pipeline_change_aux(fixture, "cpi", function(cpi) {
+    cpi[!(country_code == "COL" & year == 2018L)]
+  })
+  # New metadata code: every survey has work to do.
+  c4_pipeline_change_code(
+    fixture, "metadata", "pd_execute_metadata", "metadata-v2"
+  )
+  no_cpi <- sort(fixture$master[
+    country_code == "COL" & surveyid_year == 2018L, pip_id
+  ])
+  others <- sort(setdiff(fixture$master$pip_id, no_cpi))
+
+  run <- c4_pipeline_run(fixture)
+  units <- c4_pipeline_units(run$result)
+
+  expect_false(run$result$terminal)
+  expect_setequal(
+    units[stage == "metadata" & status == "failed", entity_id], no_cpi
+  )
+  expect_setequal(
+    units[stage == "deflate" & status == "skipped", entity_id], no_cpi
+  )
+  expect_setequal(
+    units[stage == "metadata" & status == "success", entity_id], others
+  )
+  expect_setequal(
+    units[stage == "deflate" & status == "success", entity_id], others
+  )
+  messages <- vapply(
+    run$result$stage_results$metadata$errors, function(x) x$message, ""
+  )
+  expect_match(messages, "Missing exact cpi", all = TRUE)
+
+  # Nothing changed: only the survey without a value is tried again.
+  again <- c4_pipeline_units(c4_pipeline_run(fixture)$result)
+  expect_setequal(again[stage == "metadata" & status == "failed", entity_id],
+                  no_cpi)
+  expect_setequal(again[stage == "deflate" & status == "cached", entity_id],
+                  others)
+})
+
+test_that("a survey without GDP or private consumption is processed", {
+  fixture <- c4_pipeline_fixture()
+  for (measure in c("gdp", "pce")) {
+    c4_pipeline_change_aux(fixture, measure, function(values) {
+      values[!(country_code == "COL" & year == 2018L)]
+    })
+  }
+
+  units <- c4_pipeline_units(c4_pipeline_run(fixture)$result)
+
+  expect_true(all(units$status %in% c("success", "cached")))
+  expect_true(any(
+    units$stage == "metadata" & units$status == "success"
+  ))
+})
+
 test_that("V12 Colombia 2018 CPI invalidation is exact through the executor", {
   fixture <- c4_pipeline_fixture()
   c4_pipeline_change_aux(fixture, "cpi", function(cpi) {

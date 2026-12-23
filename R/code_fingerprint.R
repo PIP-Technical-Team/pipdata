@@ -3,7 +3,7 @@
             "pd_wbpip_clean", "pd_split_alt_welfare", "expected_pip_ids",
             "pd_expected_clean_pip_ids", "pd_exact_pfw_projection",
             "pd_dependency_key_adapter", "pd_canonical_projection",
-            "pd_hash_object",
+            "pd_hash_object", "pd_entity_input_abort",
             "data_to_dt", "get_country_pfw", "load_stamp_recode_spec",
             "recode_binary", "recode_binned", "recode_haven",
             "recode_indicator", "recode_quantile", "recode_range",
@@ -21,7 +21,7 @@
             "pd_check_synth_area", "pd_synth_abort"),
   metadata = c(
     "pd_aux_attr", "pd_metadata_refresh", "pd_normalize_metadata_keys",
-    "pd_validate_metadata_base", "pd_clean_store"
+    "pd_validate_metadata_base", "pd_clean_store", "pd_entity_input_abort"
   ),
   deflate = c("pd_deflation_exact", "pd_deflation_exact_strict", "pd_deflation", "adjust_population",
               ".load_deflation_aux", "deflation", "deflation.pipmd",
@@ -35,10 +35,13 @@
               "pd_clean_store")
 )
 
-.PD_FINGERPRINT_CONSTANTS <- list(clean = c(
-  ".DOMAIN_COLS", ".PD_SYNTH_NOBS", ".PD_SYNTH_MEAN_TOLERANCE",
-  ".PD_GDM_MONTHLY_TO_DAILY"
-))
+.PD_FINGERPRINT_CONSTANTS <- list(
+  clean = c(
+    ".DOMAIN_COLS", ".PD_SYNTH_NOBS", ".PD_SYNTH_MEAN_TOLERANCE",
+    ".PD_GDM_MONTHLY_TO_DAILY"
+  ),
+  metadata = ".PD_OPTIONAL_MEASURES"
+)
 
 .PD_EXTERNAL_FINGERPRINT_COMPONENTS <- list(
   clean = c(

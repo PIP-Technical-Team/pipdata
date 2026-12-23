@@ -719,7 +719,7 @@ pd_snapshot_current <- function(snapshot) {
   for (i in seq_len(nrow(inv))) {
     row <- inv[i]
     entity <- row$survey_id[[1L]]
-    state <- pd_entity_input_state(snapshot, row, "clean", "pfw")
+    state <- pd_entity_plan_state(snapshot, row, "clean", "pfw")
     expected <- state$expected_pip_ids
     receipts <- data.table::rbindlist(lapply(expected, function(id) {
       store <- pd_clean_store(id)
@@ -754,7 +754,8 @@ pd_snapshot_current <- function(snapshot) {
       output_hash = receipt_set$output_hash,
       expected_outputs = list(expected), expected_pip_ids = list(expected),
       output_receipts = list(receipt_set$receipts),
-      input_rows = list(state$input_rows)
+      input_rows = list(state$input_rows),
+      input_error = state$input_error
     )
   }
   clean_current <- if (length(rows)) {
@@ -810,16 +811,9 @@ pd_snapshot_current <- function(snapshot) {
       removed_forecast <- length(accepted_outputs) == 1L &&
         !row_list$pip_id %in% accepted_outputs[[1L]]
       state <- if (exact_upstream && !removed_forecast) {
-        pd_entity_input_state(snapshot, row, selected_stage, measures)
+        pd_entity_plan_state(snapshot, row, selected_stage, measures)
       } else {
-        list(
-          input_hash = NA_character_, legacy_input_hash = NA_character_,
-          legacy_input_version = NA_character_, aux_projection = list(),
-          input_rows = data.table::data.table(
-            stage = character(), entity_id = character(), name = character(),
-            version_id = character(), content_hash = character()
-          )
-        )
+        pd_empty_input_state()
       }
       receipt <- pd_catalog_receipt(
         snapshot$catalogs[[
@@ -848,7 +842,8 @@ pd_snapshot_current <- function(snapshot) {
         data_hash = row_list$content_hash_data %||% NA_character_,
         metadata_version_id = row_list$version_id_metadata %||% NA_character_,
         metadata_hash = row_list$content_hash_metadata %||% NA_character_,
-        input_rows = list(state$input_rows)
+        input_rows = list(state$input_rows),
+        input_error = state$input_error
       )
     }
   }

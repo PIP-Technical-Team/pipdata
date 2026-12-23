@@ -75,7 +75,8 @@ pd_aux_attr <- function(
 #' @return The input `ls` with a new element named `measure` appended.
 #' @details Missing or duplicate matching primary keys abort with
 #'   `pipdata_dependency_input_missing` or
-#'   `pipdata_dependency_input_ambiguous`, respectively.
+#'   `pipdata_dependency_input_ambiguous`, respectively. GDP and private
+#'   consumption are optional: with no matching row, `ls` is returned as is.
 #'
 #' @family pd_process_data pipeline
 #' @keywords internal
@@ -95,16 +96,20 @@ add_attr <- function(ls, measure, aux_data, keys) {
     id = id
   )
 
-  # Missing required metadata must not produce a successful clean receipt.
+  # An optional value (GDP, private consumption) that does not exist is left
+  # out. A required one must not give a successful metadata file.
   if (nrow(filtered_aux) == 0) {
-    rlang::abort(paste("Missing exact", measure, "projection."),
-                 class = "pipdata_dependency_input_missing")
+    if (measure %in% .PD_OPTIONAL_MEASURES) {
+      return(ls)
+    }
+    pd_entity_input_abort(paste("Missing exact", measure, "projection."),
+                          class = "pipdata_dependency_input_missing")
   }
   # Create attributes
   aux_attr <- create_attr(measure = measure, filtered_aux = filtered_aux)
   if (anyDuplicated(names(aux_attr))) {
-    rlang::abort(paste("Ambiguous exact", measure, "projection."),
-                 class = "pipdata_dependency_input_ambiguous")
+    pd_entity_input_abort(paste("Ambiguous exact", measure, "projection."),
+                          class = "pipdata_dependency_input_ambiguous")
   }
 
   # Add to other attributes under the measure name
