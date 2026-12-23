@@ -761,6 +761,9 @@ test_that("acquisition rejects an empty normalized server catalog", {
 })
 
 test_that("acquisition orchestrator isolates siblings and persists once", {
+  # Downloads stay in the main session also when other steps use copies of it.
+  withr::local_options(pipdata.workers = 4L)
+  downloaded_in <- integer()
   events <- list()
   persistence <- list()
   prior <- data.table::rbindlist(list(
@@ -798,6 +801,7 @@ test_that("acquisition orchestrator isolates siblings and persists once", {
     },
     .load_dlw_acquisition_server_catalog = function() data.table::copy(server),
     .acquire_one_gmd = function(candidate, verbose) {
+      downloaded_in <<- c(downloaded_in, Sys.getpid())
       expect_identical(verbose, FALSE)
       survey_id <- fs::path_ext_remove(candidate$FileName[[1L]])
       if (identical(survey_id, "ZWE_2021_PICES")) {
@@ -860,6 +864,7 @@ test_that("acquisition orchestrator isolates siblings and persists once", {
   result <- visible$value
 
   expect_false(visible$visible)
+  expect_identical(downloaded_in, rep(Sys.getpid(), 2L))
   expect_identical(result$outcome, "partial")
   expect_identical(result$summary$n_total, 2L)
   expect_identical(result$summary$n_success, 1L)

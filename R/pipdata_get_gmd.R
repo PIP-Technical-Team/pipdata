@@ -1400,7 +1400,10 @@ pipdata_get_gmd <- function(
       inventory = inv_gmd_list
     )
   )
-  worker_results <- pd_lapply(seq_len(nrow(candidates)), function(index) {
+  # One file after the other in this session, not with pd_lapply(): on macOS a
+  # copy of an R session cannot use the system's network library, and every
+  # copy ends in a crash at its first request.
+  worker_results <- lapply(seq_len(nrow(candidates)), function(index) {
     candidate <- candidates[index]
     result <- tryCatch(
       .acquire_one_gmd(candidate, verbose),
@@ -1438,14 +1441,7 @@ pipdata_get_gmd <- function(
       )
     }
     result
-  }, stores = .dlw_data_alias)
-  # A copy of the session that ended without a result is a failure of its
-  # survey.
-  for (index in which(vapply(worker_results, is.null, logical(1)))) {
-    worker_results[[index]] <- .normalize_dlw_acquisition_worker_result(
-      NULL, candidates[index]
-    )
-  }
+  })
   worker_failures <- lapply(
     worker_results[!vapply(worker_results, `[[`, logical(1), "success")],
     `[[`,
