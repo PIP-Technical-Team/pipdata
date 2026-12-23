@@ -16,6 +16,8 @@ c4_pipeline_pfw <- function() {
   data.table::data.table(
     country_code = c("COL", "COL", "COL", "PER"),
     surveyid_year = c(2018L, 2018L, 2019L, 2018L),
+    survey_year = c(2018, 2018, 2019, 2018),
+    reporting_year = c(2018L, 2018L, 2019L, 2018L),
     survey_acronym = c("GEIH", "GEIH", "GEIH", "ENAHO"),
     welfare_type = c("income", "consumption", "income", "income"),
     inpovcal = 1L,
@@ -35,6 +37,7 @@ c4_pipeline_aux <- function() {
     cpi = data.table::data.table(
       country_code = c("COL", "COL", "PER", "COL"),
       year = c(2018L, 2019L, 2018L, 2018L),
+      survey_year = c(2018, 2019, 2018, 2018),
       survey_acronym = c("GEIH", "GEIH", "ENAHO", "OTHER"),
       cpi_year = 2017L,
       reporting_level = c("urban", "national", "national", "national"),

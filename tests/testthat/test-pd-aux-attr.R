@@ -2,6 +2,7 @@ test_that("the 2005 PPP round is left out of a survey's CPI and PPP values", {
   survey <- list(
     country_code   = "COL",
     surveyid_year  = 2023L,
+    survey_year    = 2023,
     survey_acronym = "GEIH"
   )
 
@@ -9,6 +10,7 @@ test_that("the 2005 PPP round is left out of a survey's CPI and PPP values", {
   cpi <- data.table::data.table(
     country_code    = "COL",
     year            = 2023L,
+    survey_year     = 2023,
     survey_acronym  = "GEIH",
     cpi_year        = c(2005L, 2011L, 2017L, 2021L),
     reporting_level = "national",
@@ -60,7 +62,7 @@ test_that("with no price table, the clean step keeps only the file's attributes"
 })
 
 test_that("only GDP and private consumption may be missing for a survey", {
-  survey <- list(country_code = "AAA", surveyid_year = 2010L)
+  survey <- list(country_code = "AAA", reporting_year = 2010L)
   aux <- data.table::data.table(
     country_code = "BBB", year = 2010L, reporting_level = "national",
     pce = 1, pop = 1
@@ -92,5 +94,47 @@ test_that("a survey gets one PPP value per PPP year, the default version", {
   expect_identical(
     create_attr("ppp", kept),
     c(ppp_2011_02_02_national = 2, ppp_2021_01_02_national = 4)
+  )
+})
+
+test_that("CPI and population are those of the years PFW gives", {
+  # EU-SILC 2021 measures the income of 2020: PFW gives 2020.
+  survey <- list(
+    country_code   = "AAA",
+    surveyid_year  = 2021L,
+    survey_year    = 2020,
+    reporting_year = 2020L,
+    survey_acronym = "EU-SILC"
+  )
+  cpi <- data.table::data.table(
+    country_code    = "AAA",
+    year            = c(2020L, 2021L),
+    survey_year     = c(2020, 2021),
+    survey_acronym  = "EU-SILC",
+    cpi_year        = 2021L,
+    reporting_level = "national",
+    cpi_value       = c(0.9, 1)
+  )
+  pop <- data.table::data.table(
+    country_code = "AAA", year = c(2020L, 2021L),
+    reporting_level = "national", pop = c(10, 11)
+  )
+
+  expect_identical(filter_aux_data("cpi", cpi, survey)$cpi_value, 0.9)
+  expect_identical(filter_aux_data("pop", pop, survey)$pop, 10)
+
+  # The plan of a run finds the same rows.
+  indexes <- pd_build_aux_projection_indexes(list(cpi = cpi, pop = pop))
+  expect_identical(pd_indexed_aux_rows(indexes, "cpi", survey)$cpi_value, 0.9)
+  expect_identical(pd_indexed_aux_rows(indexes, "pop", survey)$pop, 10)
+
+  # A survey over two calendar years keeps its fraction.
+  survey$survey_year <- 2020.42
+  cpi[1L, survey_year := 2020.4200001]
+  expect_identical(filter_aux_data("cpi", cpi, survey)$cpi_value, 0.9)
+
+  survey$survey_year <- NULL
+  expect_error(
+    filter_aux_data("cpi", cpi, survey), class = "pipdata_dependency_input_missing"
   )
 })

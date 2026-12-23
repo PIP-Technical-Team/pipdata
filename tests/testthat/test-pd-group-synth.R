@@ -172,7 +172,8 @@ test_that("a new gdm mean replans that GROUP survey only", {
   group_survey <- "CHN_2016_CNIHS_V01_M_V01_A_GMD_GROUP"
   c4_pipeline_change_aux(fixture, "pfw", function(pfw) {
     data.table::rbindlist(list(pfw, data.table::data.table(
-      country_code = "CHN", surveyid_year = 2016L, survey_acronym = "CNIHS",
+      country_code = "CHN", surveyid_year = 2016L,
+      survey_year = 2016, reporting_year = 2016L, survey_acronym = "CNIHS",
       welfare_type = "consumption", inpovcal = 1L, cpi_domain = 1L,
       ppp_domain = 1L, gdp_domain = 1L, pce_domain = 1L, pop_domain = 1L,
       cpi_domain_var = "urban", ppp_domain_var = "urban"

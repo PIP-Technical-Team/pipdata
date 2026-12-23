@@ -2351,7 +2351,8 @@ test_that("a clean-only run formats a survey with no price values, first run and
   new_survey <- "BRB_2016_BSLC_V01_M_V01_A_GMD_GPWG"
   c4_pipeline_change_aux(fixture, "pfw", function(pfw) {
     data.table::rbindlist(list(pfw, data.table::data.table(
-      country_code = "BRB", surveyid_year = 2016L, survey_acronym = "BSLC",
+      country_code = "BRB", surveyid_year = 2016L,
+      survey_year = 2016, reporting_year = 2016L, survey_acronym = "BSLC",
       welfare_type = "consumption", inpovcal = 1L, cpi_domain = 1L,
       ppp_domain = 1L, gdp_domain = 1L, pce_domain = 1L, pop_domain = 1L,
       cpi_domain_var = "urban", ppp_domain_var = "urban"
@@ -2410,7 +2411,8 @@ test_that("each cleaned file is saved in the store of its purpose", {
   new_survey <- "BRB_2016_BSLC_V01_M_V01_A_GMD_GPWG"
   c4_pipeline_change_aux(fixture, "pfw", function(pfw) {
     data.table::rbindlist(list(pfw, data.table::data.table(
-      country_code = "BRB", surveyid_year = 2016L, survey_acronym = "BSLC",
+      country_code = "BRB", surveyid_year = 2016L,
+      survey_year = 2016, reporting_year = 2016L, survey_acronym = "BSLC",
       welfare_type = "consumption", inpovcal = 1L, cpi_domain = 1L,
       ppp_domain = 1L, gdp_domain = 1L, pce_domain = 1L, pop_domain = 1L,
       cpi_domain_var = "urban", ppp_domain_var = "urban"

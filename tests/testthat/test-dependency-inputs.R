@@ -82,6 +82,7 @@ test_that("expected clean IDs use exact PFW keys and cache ID semantics", {
 test_that("auxiliary projections use exact metadata keys and per-domain levels", {
   keys <- list(
     country_code = "COL", surveyid_year = 2020L,
+    survey_year = 2020, reporting_year = 2020L,
     survey_acronym = "GEIH", module = "ALL", welfare_type = "income"
   )
   pfw_row <- data.table::data.table(
@@ -90,7 +91,7 @@ test_that("auxiliary projections use exact metadata keys and per-domain levels",
     cpi_domain_var = "urban", ppp_domain_var = "urban"
   )
   cpi <- data.table::data.table(
-    country_code = c("COL", "COL", "PER"), year = 2020L,
+    country_code = c("COL", "COL", "PER"), year = 2020L, survey_year = 2020,
     survey_acronym = c("GEIH", "OTHER", "GEIH"),
     cpi_year = 2017L, reporting_level = "national",
     cpi_value = c(1, 99, 88)
@@ -137,6 +138,7 @@ test_that("auxiliary projections use exact metadata keys and per-domain levels",
 test_that("planning and workers reject the same mixed-domain disagreement", {
   keys <- list(
     country_code = "COL", surveyid_year = 2020L,
+    survey_year = 2020, reporting_year = 2020L,
     survey_acronym = "GEIH", module = "ALL", welfare_type = "income"
   )
   pfw_row <- data.table::data.table(
@@ -204,6 +206,7 @@ test_that("canonical rows separate source identity from semantic content", {
 test_that("entity input state emits the frozen stage-specific named rows", {
   pfw <- data.table::data.table(
     country_code = "COL", surveyid_year = 2020L,
+    survey_year = 2020, reporting_year = 2020L,
     survey_acronym = "GEIH", welfare_type = "income", inpovcal = 1L,
     cpi_domain = 1L, ppp_domain = 1L, pop_domain = 1L,
     gdp_domain = 1L, pce_domain = 1L
@@ -211,8 +214,8 @@ test_that("entity input state emits the frozen stage-specific named rows", {
   aux <- list(
     pfw = pfw,
     cpi = data.table::data.table(
-      country_code = "COL", year = 2020L, survey_acronym = "GEIH",
-      cpi_year = 2017L, reporting_level = "national", cpi_value = 1
+      country_code = "COL", year = 2020L, survey_year = 2020,
+      survey_acronym = "GEIH", cpi_year = 2017L, reporting_level = "national", cpi_value = 1
     ),
     ppp = data.table::data.table(
       country_code = "COL", ppp_year = 2017L, release_version = "v01",

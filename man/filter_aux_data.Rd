@@ -12,8 +12,9 @@ filter_aux_data(measure, aux_data, id)
 
 \item{aux_data}{A \code{data.table} of the auxiliary dataset.}
 
-\item{id}{A named list of survey identifiers (e.g., \code{country_code},
-\code{surveyid_year}, \code{survey_acronym}).}
+\item{id}{A named list of survey identifiers: \code{country_code},
+\code{survey_acronym}, and PFW's \code{survey_year} (CPI) and \code{reporting_year}
+(population, GDP, PCE).}
 }
 \value{
 A filtered \code{data.table} with only the rows matching the
@@ -21,10 +22,15 @@ survey identifiers.
 }
 \description{
 Applies measure-specific filtering logic: CPI is filtered by
-country, year, and survey acronym; PPP by country only (with a
+country, survey year, and survey acronym; PPP by country only (with a
 computed \code{ppp_version} column), keeping the default version of each PPP
-year; population, GDP, and PCE by country and year. The 2005 PPP round is
-left out of CPI and PPP.
+year; population, GDP, and PCE by country and reporting year. The 2005 PPP
+round is left out of CPI and PPP.
+}
+\details{
+The years come from PFW, not from the survey ID. They differ for surveys
+that ask for the income of the year before: EU-SILC 2021 measures income of
+2020 and needs the CPI of 2020.
 }
 \seealso{
 Other pd_process_data pipeline:

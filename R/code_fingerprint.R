@@ -5,6 +5,8 @@
             "pd_dependency_key_adapter", "pd_canonical_projection",
             "pd_hash_object", "pd_entity_input_abort",
             "data_to_dt", "get_country_pfw", "pd_check_file_year",
+            "cpfw_merge", "add_main_att", "add_dom_vars",
+            "pd_resolve_data_levels",
             "load_stamp_recode_spec",
             "recode_binary", "recode_binned", "recode_haven",
             "recode_indicator", "recode_quantile", "recode_range",
@@ -21,7 +23,8 @@
             "pd_synth_group_files", "pd_synth_group_file",
             "pd_check_synth_area", "pd_synth_abort"),
   metadata = c(
-    "pd_aux_attr", "pd_metadata_refresh", "pd_normalize_metadata_keys",
+    "pd_aux_attr", "add_attr", "filter_aux_data", "create_attr",
+    "pd_year_key", "pd_metadata_refresh", "pd_normalize_metadata_keys",
     "pd_validate_metadata_base", "pd_clean_store", "pd_entity_input_abort"
   ),
   deflate = c("pd_deflation_exact", "pd_deflation_exact_strict", "pd_deflation", "adjust_population",

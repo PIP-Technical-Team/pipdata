@@ -86,6 +86,8 @@ v22_authoritative_snapshot <- function(n) {
   pfw <- data.table::data.table(
     country_code = country,
     surveyid_year = 2018L,
+    survey_year = 2018,
+    reporting_year = 2018L,
     survey_acronym = acronym,
     welfare_type = "income",
     inpovcal = 1L,
@@ -100,8 +102,8 @@ v22_authoritative_snapshot <- function(n) {
   aux <- list(
     pfw = pfw,
     cpi = data.table::data.table(
-      country_code = country, year = 2018L, survey_acronym = acronym,
-      cpi_year = 2017L, reporting_level = "national", cpi_value = 1
+      country_code = country, year = 2018L, survey_year = 2018,
+      survey_acronym = acronym, cpi_year = 2017L, reporting_level = "national", cpi_value = 1
     ),
     ppp = data.table::data.table(
       country_code = country, ppp_year = 2017L, release_version = "v01",

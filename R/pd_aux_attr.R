@@ -81,9 +81,9 @@ pd_aux_attr <- function(
 #' @family pd_process_data pipeline
 #' @keywords internal
 add_attr <- function(ls, measure, aux_data, keys) {
-  # Find the keys in survey
+  # Find the keys in survey. The years are those PFW gives for the survey.
   if ("year" %in% keys) {
-    keys <- c(keys, "surveyid_year")
+    keys <- c(keys, "survey_year", "reporting_year")
   }
 
   # Build survey id from matching keys
@@ -122,16 +122,21 @@ add_attr <- function(ls, measure, aux_data, keys) {
 #' Filter auxiliary data by measure type and survey identifiers
 #'
 #' Applies measure-specific filtering logic: CPI is filtered by
-#' country, year, and survey acronym; PPP by country only (with a
+#' country, survey year, and survey acronym; PPP by country only (with a
 #' computed `ppp_version` column), keeping the default version of each PPP
-#' year; population, GDP, and PCE by country and year. The 2005 PPP round is
-#' left out of CPI and PPP.
+#' year; population, GDP, and PCE by country and reporting year. The 2005 PPP
+#' round is left out of CPI and PPP.
+#'
+#' The years come from PFW, not from the survey ID. They differ for surveys
+#' that ask for the income of the year before: EU-SILC 2021 measures income of
+#' 2020 and needs the CPI of 2020.
 #'
 #' @param measure Character scalar. One of `"cpi"`, `"ppp"`, `"pop"`,
 #'   `"gdp"`, `"pce"`.
 #' @param aux_data A `data.table` of the auxiliary dataset.
-#' @param id A named list of survey identifiers (e.g., `country_code`,
-#'   `surveyid_year`, `survey_acronym`).
+#' @param id A named list of survey identifiers: `country_code`,
+#'   `survey_acronym`, and PFW's `survey_year` (CPI) and `reporting_year`
+#'   (population, GDP, PCE).
 #'
 #' @return A filtered `data.table` with only the rows matching the
 #'   survey identifiers.
@@ -145,12 +150,24 @@ filter_aux_data <- function(measure, aux_data, id) {
   # kept must have a value: pd_validate_metadata_base() refuses a missing one.
   excluded_ppp_rounds <- 2005L
 
+  year_field <- c(
+    cpi = "survey_year", pop = "reporting_year", gdp = "reporting_year",
+    pce = "reporting_year"
+  )[measure]
+  if (!is.na(year_field) && !is.numeric(id[[year_field]])) {
+    pd_entity_input_abort(
+      paste0("The survey has no PFW ", year_field, " to match ", measure, "."),
+      class = "pipdata_dependency_input_missing"
+    )
+  }
+
   if (measure == "cpi") {
-    # Filter for CPI data
+    # The CPI table has the same survey year as PFW, a fraction when the
+    # survey covers two calendar years. Both are compared with two decimals.
     aux_data <- aux_data |>
       collapse::fsubset(
         country_code == id$country_code &
-          year == id$surveyid_year &
+          pd_year_key(survey_year) == pd_year_key(id$survey_year) &
           survey_acronym == id$survey_acronym &
           !cpi_year %in% excluded_ppp_rounds
       )
@@ -187,7 +204,7 @@ filter_aux_data <- function(measure, aux_data, id) {
     aux_data <- aux_data |>
       collapse::fsubset(
         country_code == id$country_code &
-          year == id$surveyid_year
+          year == id$reporting_year
       )
   } else {
     cli::cli_abort(
@@ -196,6 +213,12 @@ filter_aux_data <- function(measure, aux_data, id) {
   }
 
   return(aux_data)
+}
+
+# A survey year as a whole number, 2011.5 as 201150, so that two years are
+# compared exactly and with two decimals.
+pd_year_key <- function(year) {
+  as.integer(round(as.numeric(year) * 100))
 }
 
 #' Create a named attribute vector from filtered auxiliary data

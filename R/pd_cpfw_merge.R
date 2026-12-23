@@ -149,7 +149,7 @@ add_main_att <- function(dt, cpfw) {
   att <- names(attributes(dt))
 
   main_attr <- c("country_code",
-                 "surveyid_year", # Check if survey_year is necessary from pfw
+                 "surveyid_year",
                  "welfare_type")
 
   att_missing <- main_attr[!(main_attr %in% att)]
@@ -185,6 +185,12 @@ add_main_att <- function(dt, cpfw) {
   # Add reporting level from cpf
 
   setattr(dt, "reporting_level", cpfw$reporting_level)
+
+  # The years PFW gives for the survey. CPI, population, GDP and consumption
+  # are matched with them: the year in the survey ID can be a later one.
+
+  setattr(dt, "survey_year", cpfw[["survey_year"]])
+  setattr(dt, "reporting_year", cpfw[["reporting_year"]])
 
   #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   # Return   ---------

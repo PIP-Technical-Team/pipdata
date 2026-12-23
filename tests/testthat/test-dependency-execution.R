@@ -906,6 +906,7 @@ test_that("post-clean facts accept metadata before a metadata receipt exists", {
   )
   pfw <- data.table::data.table(
     country_code = "COL", surveyid_year = 2020L,
+    survey_year = 2020, reporting_year = 2020L,
     survey_acronym = "GEIH", welfare_type = "income", inpovcal = 1L,
     cpi_domain = 1L, ppp_domain = 1L, pop_domain = 1L,
     gdp_domain = 1L, pce_domain = 1L
@@ -913,8 +914,8 @@ test_that("post-clean facts accept metadata before a metadata receipt exists", {
   aux_objects <- list(
     pfw = pfw,
     cpi = data.table::data.table(
-      country_code = "COL", year = 2020L, survey_acronym = "GEIH",
-      cpi_year = 2017L, reporting_level = "national", cpi_value = 1
+      country_code = "COL", year = 2020L, survey_year = 2020,
+      survey_acronym = "GEIH", cpi_year = 2017L, reporting_level = "national", cpi_value = 1
     ),
     ppp = data.table::data.table(
       country_code = "COL", ppp_year = 2017L, release_version = "v01",

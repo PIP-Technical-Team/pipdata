@@ -56,7 +56,7 @@ pd_build_aux_projection_indexes <- function(objects) {
       year_column <- if (identical(measure, "pfw")) {
         "surveyid_year"
       } else {
-        "year"
+        "survey_year"
       }
       if (!all(c(year_column, "survey_acronym") %in% names(table))) {
         rlang::abort(
@@ -64,7 +64,11 @@ pd_build_aux_projection_indexes <- function(objects) {
           class = "pipdata_dependency_input_missing"
         )
       }
-      table[, .pd_year := as.integer(get(year_column))]
+      table[, .pd_year := if (identical(measure, "pfw")) {
+        as.integer(surveyid_year)
+      } else {
+        pd_year_key(survey_year)
+      }]
       table[, .pd_survey_acronym := toupper(as.character(survey_acronym))]
       keys <- c(keys, ".pd_year", ".pd_survey_acronym")
     } else if (measure %in% c("pop", "gdp", "pce", "gdm")) {
@@ -98,12 +102,14 @@ pd_indexed_aux_rows <- function(indexes, measure, keys) {
       keys$country_code, keys$surveyid_year, keys$survey_acronym
     ), nomatch = 0L],
     cpi = table[.(
-      keys$country_code, keys$surveyid_year, keys$survey_acronym
+      keys$country_code, pd_year_key(keys$survey_year), keys$survey_acronym
     ), nomatch = 0L],
     ppp = table[.(keys$country_code), nomatch = 0L],
-    pop = table[.(keys$country_code, keys$surveyid_year), nomatch = 0L],
-    gdp = table[.(keys$country_code, keys$surveyid_year), nomatch = 0L],
-    pce = table[.(keys$country_code, keys$surveyid_year), nomatch = 0L],
+    pop = ,
+    gdp = ,
+    pce = table[.(
+      keys$country_code, as.integer(keys$reporting_year)
+    ), nomatch = 0L],
     gdm = table[.(keys$country_code, keys$surveyid_year), nomatch = 0L],
     rlang::abort(
       paste("Unsupported auxiliary projection index:", measure),
@@ -349,7 +355,7 @@ pd_aux_component_projection <- function(measure, aux, keys, pfw_row) {
   required <- switch(
     measure,
     cpi = c(
-      "country_code", "year", "survey_acronym", "cpi_year",
+      "country_code", "survey_year", "survey_acronym", "cpi_year",
       "reporting_level", "cpi_value"
     ),
     ppp = c(
@@ -526,6 +532,11 @@ pd_entity_input_state <- function(snapshot, row, stage, measures) {
     row_dt, pfw_source,
     if (require_welfare) keys$pip_id else NULL
   )
+  # CPI, population, GDP and consumption are those of the years PFW gives.
+  if (require_welfare) {
+    keys$survey_year <- as.numeric(pfw$data[["survey_year"]])
+    keys$reporting_year <- as.numeric(pfw$data[["reporting_year"]])
+  }
   entity_id <- if (identical(stage, "clean")) {
     as.character(row_list$survey_id)
   } else {
