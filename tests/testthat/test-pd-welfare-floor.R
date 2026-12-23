@@ -111,3 +111,26 @@ test_that("price failures leave the next survey free to save", {
   expect_true(run_one("valid")$success)
   expect_identical(saved, "valid")
 })
+
+test_that("a survey's own price columns are not the release's prices", {
+  # A file with all variables can hold the survey's own PPP and CPI.
+  survey <- data.table::data.table(
+    welfare = c(2, 4), weight = c(1, 1),
+    ppp_2021 = c(100, NA), ppp_2011 = c(50, 50), cpi2021 = c(9, NA)
+  )
+  for (field in c("ppp_data_level", "cpi_data_level", "pop_data_level")) {
+    data.table::setattr(survey, field, "national")
+  }
+
+  result <- .deflation_pipmd_core(
+    survey, c("2021_national" = 2), c(ppp_2021_01_02_national = 1), NULL
+  )
+
+  expect_equal(sort(result$welfare_ppp_2021_01_02), c(1, 2))
+  expect_identical(
+    grep("^welfare_ppp_", names(result), value = TRUE),
+    "welfare_ppp_2021_01_02"
+  )
+  # The survey's own PPP is still in the file.
+  expect_true(all(c("ppp_2021", "ppp_2011") %in% names(result)))
+})

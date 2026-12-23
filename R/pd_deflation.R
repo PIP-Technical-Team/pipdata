@@ -1115,9 +1115,13 @@ get_welfare_ppp <- function(dt_wlcu, base_year) {
 
   cpiv     <- paste0("cpi", base_year)
 
-  ppp_vars  <- grep("^ppp_[0-9]{4}", names(dt_wlcu), value = TRUE)
-  ppp_pat   <- paste0("^ppp_", base_year)
-  ppp_vars  <- grep(ppp_pat, names(dt_wlcu), value = TRUE)
+  # The release's price series, by the names add_ppp() gave them. A file with
+  # all variables can bring its own `ppp_2011`: that is not one of them.
+  ppp_vars  <- attr(dt_wlcu, "ppp_versions")
+  if (is.null(ppp_vars)) {
+    ppp_vars <- names(dt_wlcu)
+  }
+  ppp_vars  <- grep(paste0("^ppp_", base_year), ppp_vars, value = TRUE)
 
   welf_vars <- glue("welfare_{ppp_vars}")
 
