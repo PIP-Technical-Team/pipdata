@@ -20,8 +20,17 @@ pd_reconcile_inventory <- function(master, stage, results, survey_id = NULL,
       return(fail("incomplete_output_set"))
     }
     selected_survey_id <- survey_id
-    old <- out[get("survey_id") == selected_survey_id]
-    out <- out[get("survey_id") != selected_survey_id]
+    # The name of an output has no file version in it. When a newer version
+    # of the survey's file writes an output that an older version wrote
+    # before, the rows of the older version leave the list with it: its
+    # files are the older versions of the same outputs.
+    replaced_surveys <- unique(c(
+      selected_survey_id,
+      out$survey_id[out$pip_id %in% results$pip_id]
+    ))
+    from_replaced <- out$survey_id %in% replaced_surveys
+    old <- out[from_replaced]
+    out <- out[!from_replaced]
     downstream <- c(
       "version_id_metadata", "content_hash_metadata", "path_metadata",
       "size_bytes_metadata", "created_at_metadata", "version_id_deflated",
@@ -62,7 +71,10 @@ pd_reconcile_inventory <- function(master, stage, results, survey_id = NULL,
     # One row per new output, with what the list already holds for it.
     # Only the key of the results goes into the join: joining the whole
     # table would add a second copy (`i.<name>`) of every shared column.
-    retained <- old[add[, .(pip_id)], on = "pip_id"]
+    # What the list holds for an older version of the file is not a fact of
+    # this one, so only the rows of this survey ID are used.
+    same_version <- old[old$survey_id == selected_survey_id]
+    retained <- same_version[add[, .(pip_id)], on = "pip_id"]
     for (column in setdiff(intersect(names(add), list_columns), "pip_id")) {
       retained[, (column) := add[[column]]]
     }

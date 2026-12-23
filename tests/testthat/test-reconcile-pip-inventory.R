@@ -715,3 +715,40 @@ test_that("clean reconciliation fails instead of blanking a date it cannot read"
   expect_identical(out$reason, "column_type_mismatch")
   expect_identical(out$candidate, master[pip_id == "q"])
 })
+
+test_that("a newer version of a file replaces the rows of the older one", {
+  # An earlier run saved two outputs from version V02 of the file.
+  master <- data.table::data.table(
+    survey_id = c("NGA_2022_LSS_V02", "NGA_2022_LSS_V02", "PRY_2021_EPH_V01"),
+    pip_id = c("NGA_2022_LSS_CON", "NGA_2022_LSS_INC", "PRY_2021_EPH_INC"),
+    vermast = c("V02", "V02", "V01"),
+    note = c("of V02", "of V02", "of V01"),
+    version_id_data = c("old", "old", "other"),
+    content_hash_data = c("oldh", "oldh", "otherh"),
+    version_id_deflated = "f", deflated = TRUE
+  )
+  # Version V03 writes only one of them.
+  result <- data.table::data.table(
+    survey_id = "NGA_2022_LSS_V03", pip_id = "NGA_2022_LSS_CON",
+    vermast = "V03", version_id = "new", content_hash = "newh", success = TRUE
+  )
+
+  out <- pd_reconcile_inventory(
+    master, "clean", result, "NGA_2022_LSS_V03", "NGA_2022_LSS_CON"
+  )
+
+  expect_true(out$success)
+  list_after <- out$candidate
+  expect_identical(
+    list_after$pip_id, c("NGA_2022_LSS_CON", "PRY_2021_EPH_INC")
+  )
+  row <- list_after[pip_id == "NGA_2022_LSS_CON"]
+  expect_identical(row$survey_id, "NGA_2022_LSS_V03")
+  expect_identical(row$vermast, "V03")
+  expect_identical(row$version_id_data, "new")
+  # Facts of the older version are not carried over.
+  expect_true(is.na(row$note))
+  expect_false(row$deflated)
+  # The output that V03 no longer has is reported as removed.
+  expect_identical(out$tombstones$pip_id, "NGA_2022_LSS_INC")
+})
