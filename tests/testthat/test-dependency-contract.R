@@ -96,7 +96,6 @@ test_that("pipeline stores are registered, and only the missing ones on request"
       pip_pc       = "C:/repo/pip_repository/pc_data/surveys",
       pip_tm       = "C:/repo/pip_repository/tm_data/surveys",
       pip_deflated = "C:/repo/pip_repository/pip_deflated",
-      pip_means    = "C:/repo/pip_repository/pip_means",
       piplog       = "C:/repo/pip_repository/pip_logs"
     )
   )
@@ -107,8 +106,7 @@ test_that("pipeline stores are registered, and only the missing ones on request"
     registered,
     c(
       pip_pc       = "C:/repo/pip_repository/pc_data/surveys",
-      pip_deflated = "C:/repo/pip_repository/pip_deflated",
-      pip_means    = "C:/repo/pip_repository/pip_means"
+      pip_deflated = "C:/repo/pip_repository/pip_deflated"
     )
   )
 })

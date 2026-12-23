@@ -43,8 +43,8 @@ Stamp timestamp versioning. Mutually exclusive with \code{force_surveys}.}
 PIP selectors. A PIP selector includes its owning clean survey and complete
 atomic output chain. Requires \code{bootstrap = TRUE}.}
 
-\item{checkpoint_size}{Positive whole-number metadata and deflate checkpoint
-batch size.}
+\item{checkpoint_size}{Positive whole number: how many files each step works
+on before it records them in the shared list and in the run's record.}
 
 \item{checkpoint_seconds}{\code{Inf} or a positive numeric checkpoint interval in
 seconds.}

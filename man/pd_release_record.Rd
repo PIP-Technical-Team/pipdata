@@ -27,11 +27,13 @@ A list: \code{version_id}, the saved record's version (pass it to
 \code{\link[=pd_release_read]{pd_release_read()}} to read through this record later); \code{skipped},
 \code{TRUE} when nothing changed and stamp kept the saved record; \code{record},
 the record, a \code{data.table} with the columns \code{pip_id} (for \code{"aux"} rows,
-the measure: \code{"cpi"}, \code{"ppp"}, \code{"pop"} or \code{"pfw"}), \code{kind}, \code{alias},
-\code{version_id} and \code{content_hash}; \code{pfw_without_files}, the surveys PFW
-lists that have no processed file (\code{country_code}, \code{surveyid_year},
-\code{survey_acronym}, \code{welfare_type}). They are reported, not recorded, and
-do not stop the record.
+the measure: \code{"cpi"}, \code{"ppp"}, \code{"pop"} or \code{"pfw"}; for \code{"estimate"}
+rows, the estimate, such as \code{"gini"}), \code{kind}, \code{alias}, \code{version_id} and
+\code{content_hash}; \code{pfw_without_files}, the surveys PFW lists that have no
+processed file (\code{country_code}, \code{surveyid_year}, \code{survey_acronym},
+\code{welfare_type}); and \code{files_without_estimates}, the processed files that
+lack an estimate (\code{pip_id}, \code{estimate}). The last two are reported, not
+recorded, and do not stop the record.
 }
 \description{
 Saves the release record: one table, saved through stamp as
@@ -49,17 +51,18 @@ again first.
 The record lists, for each processed file of a survey that the release's
 PFW lists (rows with \code{inpovcal == 1}; country, survey year, survey
 acronym and welfare type must match): the cleaned data (\code{"data"}), its
-metadata (\code{"metadata"}), the price-adjusted file (\code{"deflated"}) and the
-saved mean (\code{"mean"}). A processed file is a file with a price-adjusted
+metadata (\code{"metadata"}) and the price-adjusted file (\code{"deflated"}). A
+processed file is a file with a price-adjusted
 version in the shared survey list (master inventory); the versions of its
 data, metadata and price-adjusted file are the ones that list names. It
-also lists CPI, PPP, population and PFW (\code{"aux"}), at the version the
-release's auxiliary store holds now.
+also lists the estimate tables saved by \code{\link[=pd_survey_estimates]{pd_survey_estimates()}}
+(\code{"estimate"}), and CPI, PPP, population and PFW (\code{"aux"}), at the version
+the release's auxiliary store holds now.
 
-The mean is the newest one saved by \code{\link[=pd_survey_means]{pd_survey_means()}}, and it must come
-from the price-adjusted version the shared list names. Grouped-data files
-(module \code{GROUP}) have no mean and need none. When a file has no version
-to record, the function stops, names the files, and saves nothing.
+When a file or an estimate table has no version to record, or an estimate
+comes from another price-adjusted version than the one the shared list
+names, the function stops, names them, and saves nothing. An estimate that
+failed for one file does not stop the record: it is reported.
 
 The release inventory is not changed (plan decision D1, option A). When
 nothing changed since the last record, stamp keeps the saved record and
@@ -69,7 +72,7 @@ no new version is written.
 \dontrun{
 pipfun::setup_working_release("20261207", "TEST", verbose = FALSE)
 saved <- pd_release_record(countries = "COL")
-pd_release_read("COL_2023_GEIH_INC_GPWG", "mean")
+pd_release_read("gini", "estimate")
 }
 }
 \seealso{

@@ -147,7 +147,7 @@ print.pipeline_context <- function(x, ...) {
 
 # Register the stores that pipfun::setup_working_release() does not: the
 # cleaned surveys by purpose (pip_pc for the poverty calculator, pip_tm for
-# Table Maker), the price-adjusted surveys, the survey means and the logs.
+# Table Maker), the price-adjusted surveys and the logs.
 # They sit in the pipeline folder and are shared by all releases.
 .pd_register_pipeline_stores <- function(
   main_dir = getOption("pipfun.main_dir"),
@@ -156,7 +156,6 @@ print.pipeline_context <- function(x, ...) {
   stores <- c(
     .PD_CLEAN_STORE_FOLDERS,
     pip_deflated = "pip_deflated",
-    pip_means    = "pip_means",
     piplog       = "pip_logs"
   )
   if (only_missing) {

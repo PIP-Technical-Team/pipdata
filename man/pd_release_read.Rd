@@ -9,9 +9,10 @@ pd_release_read(pip_id, kind, record_version = NULL)
 \arguments{
 \item{pip_id}{The file's \code{pip_id}, for example \code{"COL_2023_GEIH_INC_GPWG"},
 or, for \code{kind = "aux"}, the measure: \code{"cpi"}, \code{"ppp"}, \code{"pop"} or
-\code{"pfw"}.}
+\code{"pfw"}, or, for \code{kind = "estimate"}, the estimate: \code{"mean"}, \code{"gini"}
+and the others of \code{\link[=pd_survey_estimates]{pd_survey_estimates()}}.}
 
-\item{kind}{One of \code{"data"}, \code{"metadata"}, \code{"deflated"}, \code{"mean"} or
+\item{kind}{One of \code{"data"}, \code{"metadata"}, \code{"deflated"}, \code{"estimate"} or
 \code{"aux"}.}
 
 \item{record_version}{\code{NULL} (the default) reads through the newest saved
@@ -29,7 +30,7 @@ instead.
 \examples{
 \dontrun{
 pipfun::setup_working_release("20261207", "TEST", verbose = FALSE)
-pd_release_read("COL_2023_GEIH_INC_GPWG", "mean")
+pd_release_read("gini", "estimate")
 }
 }
 \seealso{

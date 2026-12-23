@@ -134,10 +134,10 @@ test_that("V14 export and S3 registration delta is exact", {
   ))
   # Added on purpose since the baseline: the staged pipeline, the report
   # that compares PFW with the surveys that are available, the step that
-  # saves each survey's mean, and the release record and its reader.
+  # saves the survey estimates, and the release record and its reader.
   added_exports <- c(
     "pd_completeness_report", "pd_release_read", "pd_release_record",
-    "pd_run_pipeline", "pd_survey_means"
+    "pd_run_pipeline", "pd_survey_estimates"
   )
   expect_identical(exports, sort(c(baseline_exports, added_exports)))
   expect_identical(setdiff(exports, baseline_exports), added_exports)

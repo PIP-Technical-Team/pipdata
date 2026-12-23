@@ -3,8 +3,8 @@
 local_record_stores <- function(env = parent.frame()) {
   registry <- getFromNamespace(".stamp_aliases", "stamp")
   aliases <- c(
-    "aux", "pip_pc", "pip_tm", "pip_meta", "pip_deflated", "pip_means",
-    "pip_inv", "piplog"
+    "aux", "pip_pc", "pip_tm", "pip_meta", "pip_deflated", "pip_inv",
+    "piplog"
   )
   previous <- mget(aliases, envir = registry, ifnotfound = list(NULL))
   withr::defer(
@@ -86,6 +86,7 @@ write_aux <- function(gh = PFW_GH) {
     surveyid_year = c(2020L, 1980L, 2020L, 2020L),
     survey_acronym = c("GEIH", "ENH", "ENAHO", "EH"),
     welfare_type = c("income", "income", "income", "consumption"),
+    survey_coverage = "national",
     inpovcal = c(1L, 1L, 0L, 1L)
   )
   write_one(pfw, "pfw", "aux", metadata = list(gh = gh))
@@ -142,7 +143,7 @@ test_that("the record lists the release's files and reads them back", {
     # Consumption, and PFW lists it as consumption: recorded.
     write_processed(bol_id, c(2, 2), c(1, 1))
   ))
-  pd_survey_means(master = master, verbose = FALSE)
+  pd_survey_estimates(master = master, verbose = FALSE)
 
   saved <- pd_release_record(master = master, verbose = FALSE)
 
@@ -155,8 +156,9 @@ test_that("the record lists the release's files and reads them back", {
     paste(record$kind, record$pip_id),
     c(
       "aux cpi", "aux ppp", "aux pop", "aux pfw",
-      paste(c("data", "metadata", "deflated", "mean"), col_id),
-      paste(c("data", "metadata", "deflated", "mean"), bol_id)
+      paste("estimate", names(.PD_ESTIMATES)),
+      paste(c("data", "metadata", "deflated"), col_id),
+      paste(c("data", "metadata", "deflated"), bol_id)
     )
   )
   expect_identical(
@@ -177,23 +179,31 @@ test_that("the record lists the release's files and reads them back", {
   )
 
   # (1 * 1 + 3 * 3) / (1 + 3) = 2.5
-  expect_identical(pd_release_read(col_id, "mean")$mean, 2.5)
+  mean <- pd_release_read("mean", "estimate")
+  expect_identical(mean[pip_id == col_id, mean], 2.5)
+  expect_setequal(mean$pip_id, c(col_id, bol_id))
+  # Everyone in the Bolivian file has the same welfare: no polarization
+  # index. That is reported and does not stop the record.
+  expect_identical(
+    saved$files_without_estimates,
+    data.table::data.table(pip_id = bol_id, estimate = "polarization")
+  )
   expect_identical(pd_release_read(col_id, "data")$welfare, c(1, 3))
   expect_identical(pd_release_read("cpi", "aux")$cpi, 1)
 
   # Outside the record: stops, whether the file exists or not.
   expect_error(
-    pd_release_read(per_id, "mean"),
+    pd_release_read(per_id, "deflated"),
     class = "pipdata_release_record_error"
   )
   expect_error(
-    pd_release_read("BRA_2020_PNADC_INC_GPWG", "mean"),
+    pd_release_read("BRA_2020_PNADC_INC_GPWG", "deflated"),
     class = "pipdata_release_record_error"
   )
 
   # Only stamp's exact versions of the record are accepted.
   expect_error(
-    pd_release_read(col_id, "mean", record_version = -1),
+    pd_release_read("mean", "estimate", record_version = -1),
     class = "pipdata_release_record_error"
   )
 
@@ -215,10 +225,10 @@ test_that("an older record still reads the content it recorded", {
   write_aux()
   pip_id <- "COL_2020_GEIH_INC_GPWG"
   master <- write_processed(pip_id, c(1, 3), c(1, 3))
-  pd_survey_means(master = master, verbose = FALSE)
+  pd_survey_estimates(master = master, verbose = FALSE)
   first <- pd_release_record(master = master, verbose = FALSE)
 
-  # A newer price-adjusted file, its mean and a second record.
+  # A newer price-adjusted file, its estimates and a second record.
   newer <- write_one(
     data.table::data.table(welfare_ppp_2021_01_02 = c(1, 5), weight = c(1, 3)),
     pip_id,
@@ -229,7 +239,7 @@ test_that("an older record still reads the content it recorded", {
     content_hash_deflated = newer$content_hash
   )]
 
-  # The saved mean is still the older file's: the record stops.
+  # The saved estimates are still the older file's: the record stops.
   expect_error(
     pd_release_record(master = master, verbose = FALSE),
     "another price-adjusted version",
@@ -237,15 +247,18 @@ test_that("an older record still reads the content it recorded", {
   )
   expect_identical(count_record_versions(), 1L)
 
-  pd_survey_means(master = master, verbose = FALSE)
+  pd_survey_estimates(master = master, verbose = FALSE)
   second <- pd_release_record(master = master, verbose = FALSE)
 
   expect_false(identical(first$version_id, second$version_id))
   expect_identical(count_record_versions(), 2L)
   # (1 * 1 + 5 * 3) / (1 + 3) = 4
-  expect_identical(pd_release_read(pip_id, "mean")$mean, 4)
+  expect_identical(pd_release_read("mean", "estimate")$mean, 4)
   expect_identical(
-    pd_release_read(pip_id, "mean", record_version = first$version_id)$mean,
+    pd_release_read(
+      "mean", "estimate",
+      record_version = first$version_id
+    )$mean,
     2.5
   )
   expect_identical(
@@ -258,30 +271,37 @@ test_that("an older record still reads the content it recorded", {
   )
 })
 
-test_that("a processed file without its mean stops the record", {
+test_that("the record needs the estimate tables and reports what they lack", {
   local_record_stores()
   local_github()
   write_aux()
-  ids <- c("COL_2020_GEIH_INC_GPWG", "COL_2020_GEIH_INC_GROUP")
+  ids <- c("COL_2020_GEIH_INC_GPWG", "BOL_2020_EH_CON_GPWG")
   master <- data.table::rbindlist(list(
     write_processed(ids[[1L]], c(1, 3), c(1, 3)),
-    write_processed(ids[[2L]], c(1, 3), c(1, 3))
+    # All zero: it has a mean and no Gini index.
+    write_processed(ids[[2L]], c(0, 0), c(1, 1))
   ))
 
-  # No means saved yet.
+  # No estimates saved yet.
   expect_error(
     pd_release_record(master = master, verbose = FALSE),
-    ids[[1L]],
+    "run the estimates stage",
     class = "pipdata_release_record_error"
   )
   expect_identical(count_record_versions(), 0L)
 
-  # With the means saved, the record goes through; a grouped file has no
-  # mean and needs none.
-  pd_survey_means(master = master, verbose = FALSE)
-  record <- pd_release_record(master = master, verbose = FALSE)$record
-  expect_identical(record[kind == "mean", pip_id], ids[[1L]])
-  expect_identical(nrow(record[pip_id == ids[[2L]]]), 3L)
+  # With the tables saved, the record goes through and names the estimate
+  # that one file lacks.
+  pd_survey_estimates(master = master, verbose = FALSE)
+  saved <- pd_release_record(master = master, verbose = FALSE)
+  expect_identical(
+    saved$record[kind == "estimate", sort(pip_id)],
+    sort(names(.PD_ESTIMATES))
+  )
+  missing <- saved$files_without_estimates
+  expect_identical(unique(missing$pip_id), ids[[2L]])
+  expect_true("gini" %in% missing$estimate)
+  expect_false("mean" %in% missing$estimate)
 })
 
 test_that("the record stops when the saved PFW is not the file on GitHub", {
@@ -292,7 +312,7 @@ test_that("the record stops when the saved PFW is not the file on GitHub", {
   local_github(sha = "sha-newer")
   write_aux()
   master <- write_processed(pip_id, c(1, 3), c(1, 3))
-  pd_survey_means(master = master, verbose = FALSE)
+  pd_survey_estimates(master = master, verbose = FALSE)
   expect_error(
     pd_release_record(master = master, verbose = FALSE),
     "sha-newer",
@@ -320,7 +340,7 @@ test_that("the record stops when the saved PFW has no GitHub file", {
   local_github()
   write_aux(gh = list())
   master <- write_processed("COL_2020_GEIH_INC_GPWG", c(1, 3), c(1, 3))
-  pd_survey_means(master = master, verbose = FALSE)
+  pd_survey_estimates(master = master, verbose = FALSE)
 
   expect_error(
     pd_release_record(master = master, verbose = FALSE),

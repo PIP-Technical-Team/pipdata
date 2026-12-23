@@ -14,17 +14,18 @@
 #' The record lists, for each processed file of a survey that the release's
 #' PFW lists (rows with `inpovcal == 1`; country, survey year, survey
 #' acronym and welfare type must match): the cleaned data (`"data"`), its
-#' metadata (`"metadata"`), the price-adjusted file (`"deflated"`) and the
-#' saved mean (`"mean"`). A processed file is a file with a price-adjusted
+#' metadata (`"metadata"`) and the price-adjusted file (`"deflated"`). A
+#' processed file is a file with a price-adjusted
 #' version in the shared survey list (master inventory); the versions of its
 #' data, metadata and price-adjusted file are the ones that list names. It
-#' also lists CPI, PPP, population and PFW (`"aux"`), at the version the
-#' release's auxiliary store holds now.
+#' also lists the estimate tables saved by [pd_survey_estimates()]
+#' (`"estimate"`), and CPI, PPP, population and PFW (`"aux"`), at the version
+#' the release's auxiliary store holds now.
 #'
-#' The mean is the newest one saved by [pd_survey_means()], and it must come
-#' from the price-adjusted version the shared list names. Grouped-data files
-#' (module `GROUP`) have no mean and need none. When a file has no version
-#' to record, the function stops, names the files, and saves nothing.
+#' When a file or an estimate table has no version to record, or an estimate
+#' comes from another price-adjusted version than the one the shared list
+#' names, the function stops, names them, and saves nothing. An estimate that
+#' failed for one file does not stop the record: it is reported.
 #'
 #' The release inventory is not changed (plan decision D1, option A). When
 #' nothing changed since the last record, stamp keeps the saved record and
@@ -43,11 +44,13 @@
 #'   [pd_release_read()] to read through this record later); `skipped`,
 #'   `TRUE` when nothing changed and stamp kept the saved record; `record`,
 #'   the record, a `data.table` with the columns `pip_id` (for `"aux"` rows,
-#'   the measure: `"cpi"`, `"ppp"`, `"pop"` or `"pfw"`), `kind`, `alias`,
-#'   `version_id` and `content_hash`; `pfw_without_files`, the surveys PFW
-#'   lists that have no processed file (`country_code`, `surveyid_year`,
-#'   `survey_acronym`, `welfare_type`). They are reported, not recorded, and
-#'   do not stop the record.
+#'   the measure: `"cpi"`, `"ppp"`, `"pop"` or `"pfw"`; for `"estimate"`
+#'   rows, the estimate, such as `"gini"`), `kind`, `alias`, `version_id` and
+#'   `content_hash`; `pfw_without_files`, the surveys PFW lists that have no
+#'   processed file (`country_code`, `surveyid_year`, `survey_acronym`,
+#'   `welfare_type`); and `files_without_estimates`, the processed files that
+#'   lack an estimate (`pip_id`, `estimate`). The last two are reported, not
+#'   recorded, and do not stop the record.
 #'
 #' @family pd_release_record pipeline
 #' @export
@@ -56,7 +59,7 @@
 #' \dontrun{
 #' pipfun::setup_working_release("20261207", "TEST", verbose = FALSE)
 #' saved <- pd_release_record(countries = "COL")
-#' pd_release_read("COL_2023_GEIH_INC_GPWG", "mean")
+#' pd_release_read("gini", "estimate")
 #' }
 pd_release_record <- function(
   countries = NULL,
@@ -115,16 +118,10 @@ pd_release_record <- function(
     )]
   ))
   surveys[, reason := "(no version in the shared list)"]
-  means <- lapply(
-    seq_len(nrow(files)),
-    function(i) {
-      pd_release_mean_row(files$pip_id[[i]], files$version_id_deflated[[i]])
-    }
-  ) |>
-    data.table::rbindlist()
+  estimates <- pd_release_estimates(files, countries)
 
   record <- data.table::rbindlist(
-    list(surveys, means, aux),
+    list(surveys, estimates$rows, aux),
     use.names = TRUE,
     fill = TRUE
   )
@@ -143,7 +140,7 @@ pd_release_record <- function(
           paste(missing$kind, missing$pip_id, missing$reason),
           rep("x", nrow(missing))
         ),
-        "i" = "Run the stages before `record` (process, means) first."
+        "i" = "Run the stages before `record` (process, estimates) first."
       ),
       class = c("pipdata_release_record_error", "piperr")
     )
@@ -171,7 +168,8 @@ pd_release_record <- function(
     cli::cli_inform(c(
       "i" = "Release record {saved$version_id}: {paste(counts$kind, counts$N, collapse = ', ')}.",
       "i" = if (isTRUE(saved$skipped)) "Nothing changed; the saved record is kept.",
-      "i" = "PFW surveys without a processed file: {nrow(pfw_without_files)}."
+      "i" = "PFW surveys without a processed file: {nrow(pfw_without_files)}.",
+      "i" = "Estimates missing for a processed file: {nrow(estimates$missing)}."
     ))
   }
 
@@ -179,7 +177,8 @@ pd_release_record <- function(
     version_id = saved$version_id,
     skipped = isTRUE(saved$skipped),
     record = record[],
-    pfw_without_files = pfw_without_files[]
+    pfw_without_files = pfw_without_files[],
+    files_without_estimates = estimates$missing
   ))
 }
 
@@ -191,8 +190,9 @@ pd_release_record <- function(
 #'
 #' @param pip_id The file's `pip_id`, for example `"COL_2023_GEIH_INC_GPWG"`,
 #'   or, for `kind = "aux"`, the measure: `"cpi"`, `"ppp"`, `"pop"` or
-#'   `"pfw"`.
-#' @param kind One of `"data"`, `"metadata"`, `"deflated"`, `"mean"` or
+#'   `"pfw"`, or, for `kind = "estimate"`, the estimate: `"mean"`, `"gini"`
+#'   and the others of [pd_survey_estimates()].
+#' @param kind One of `"data"`, `"metadata"`, `"deflated"`, `"estimate"` or
 #'   `"aux"`.
 #' @param record_version `NULL` (the default) reads through the newest saved
 #'   record. A version of the record (one string), as [pd_release_record()]
@@ -206,7 +206,7 @@ pd_release_record <- function(
 #' @examples
 #' \dontrun{
 #' pipfun::setup_working_release("20261207", "TEST", verbose = FALSE)
-#' pd_release_read("COL_2023_GEIH_INC_GPWG", "mean")
+#' pd_release_read("gini", "estimate")
 #' }
 pd_release_read <- function(pip_id, kind, record_version = NULL) {
   is_one_string <- function(x) {
@@ -249,7 +249,7 @@ pd_release_read <- function(pip_id, kind, record_version = NULL) {
   }
 
   return(pipload::pip_read(
-    wanted_id,
+    if (wanted_kind == "estimate") pd_estimate_id(wanted_id) else wanted_id,
     version = row$version_id,
     alias = row$alias,
     verbose = FALSE
@@ -390,54 +390,66 @@ pd_release_processed_files <- function(master, listed) {
   return(files[])
 }
 
-# The record row of one file's mean: the newest saved mean, when it comes
-# from the price-adjusted version the shared list names. Grouped-data files
-# have no mean: no row. Otherwise a row with an empty version and the reason.
-pd_release_mean_row <- function(pip_id, version_deflated) {
-  module <- utils::tail(strsplit(pip_id, "_", fixed = TRUE)[[1L]], 1L)
-  if (grepl("GROUP", module, ignore.case = TRUE)) {
-    return(NULL)
-  }
-  row <- data.table::data.table(
-    pip_id = pip_id,
-    kind = "mean",
-    alias = "pip_means",
-    version_id = NA_character_,
-    content_hash = NA_character_,
-    reason = NA_character_
+# The estimate tables of the release: `rows`, one record row per table, and
+# `missing`, the processed files (Table Maker files aside) that lack an
+# estimate. A table that is not saved, or that holds a number from another
+# price-adjusted version than the one the shared list names, gets an empty
+# version and the reason, so the record stops and names it.
+pd_release_estimates <- function(files, countries) {
+  files <- files[pd_clean_store(pip_id) == "pip_pc"]
+  catalog <- data.table::as.data.table(
+    stamp::st_catalog_query(alias = "pip_inv")
   )
 
-  version <- stamp::st_latest(paste0(pip_id, ".qs2"), alias = "pip_means")
-  if (is.na(version) || !nzchar(version)) {
-    row[, reason := "(no saved mean; run the means stage)"]
-    return(row)
-  }
-
-  # The parent stamp recorded when the mean was saved.
-  sidecar <- pipload::pip_read(
-    pip_id,
-    version = version,
-    alias = "pip_means",
-    verbose = FALSE,
-    metadata_only = TRUE
-  )
-  parents <- sidecar$parents
-  parent_versions <- if (is.data.frame(parents)) {
-    parents$version_id
-  } else {
-    vapply(
-      parents,
-      function(parent) parent$version_id %||% NA_character_,
-      character(1)
+  rows <- list()
+  missing <- list()
+  for (name in names(.PD_ESTIMATES)) {
+    row <- data.table::data.table(
+      pip_id = name,
+      kind = "estimate",
+      alias = "pip_inv",
+      version_id = NA_character_,
+      content_hash = NA_character_,
+      reason = "(not saved; run the estimates stage)"
     )
-  }
-  if (!version_deflated %in% parent_versions) {
-    row[, reason := "(the saved mean is from another price-adjusted version)"]
-    return(row)
+    file <- paste0(pd_estimate_id(name), ".qs2")
+    saved <- catalog[fs::path_file(path) == file]
+    if (nrow(saved) == 1L) {
+      table <- data.table::as.data.table(pipload::pip_read(
+        pd_estimate_id(name),
+        version = saved$version_id,
+        alias = "pip_inv",
+        verbose = FALSE
+      ))
+      if (!is.null(countries)) {
+        table <- table[country_code %in% countries]
+      }
+      listed <- files$version_id_deflated[match(table$pip_id, files$pip_id)]
+      old <- unique(table$pip_id[!(table$version_id_deflated == listed) %in% TRUE])
+      if (length(old)) {
+        row[, reason := paste0(
+          "(from another price-adjusted version: ",
+          paste(utils::head(old, 5L), collapse = ", "),
+          if (length(old) > 5L) ", ...", ")"
+        )]
+      } else {
+        row[, `:=`(
+          version_id = saved$version_id,
+          content_hash = saved$content_hash
+        )]
+      }
+      missing[[name]] <- setdiff(files$pip_id, table$pip_id)
+    }
+    rows[[name]] <- row
   }
 
-  row[, `:=`(version_id = version, content_hash = sidecar$content_hash)]
-  return(row)
+  return(list(
+    rows = data.table::rbindlist(rows),
+    missing = data.table::data.table(
+      pip_id = unlist(missing, use.names = FALSE) %||% character(),
+      estimate = rep(names(missing), lengths(missing))
+    )
+  ))
 }
 
 # PFW is the source of truth of the release: the saved PFW must still be the
@@ -503,7 +515,7 @@ pd_release_pfw_check <- function(version) {
             entry$file_path, ": saved ", entry$gh_raw_sha, ", GitHub ",
             on_github
           ),
-          "i" = "Run the `aux` stage, then `process`, `means` and `record`."
+          "i" = "Run the `aux` stage, then `process`, `estimates` and `record`."
         ),
         class = c("pipdata_release_record_error", "piperr")
       )

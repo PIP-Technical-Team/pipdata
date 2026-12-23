@@ -27,7 +27,8 @@ result as a named element of the attribute list.
 \details{
 Missing or duplicate matching primary keys abort with
 \code{pipdata_dependency_input_missing} or
-\code{pipdata_dependency_input_ambiguous}, respectively.
+\code{pipdata_dependency_input_ambiguous}, respectively. GDP and private
+consumption are optional: with no matching row, \code{ls} is returned as is.
 }
 \seealso{
 Other pd_process_data pipeline:
