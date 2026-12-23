@@ -791,19 +791,42 @@ test_that("deflation keeps population adjustment off for mixed subnational attri
   expect_equal(result$weight, dt$weight)
 })
 
-test_that("pipgd deflation output includes adj_pop = FALSE always", {
-  # Grouped-data: population adjustment never applies
-  dt <- make_pipmd()
+test_that("the areas of a grouped survey get the weight of their population", {
+  # Synthetic data of a GROUP file: weight 1 per row and no year column.
+  dt <- make_pipmd(
+    welfare = c(5, 10, 20),
+    weight = c(1, 1, 1),
+    area = c("rural", "rural", "urban"),
+    reporting_level = 2L,
+    ppp_data_level = "area",
+    cpi_data_level = "area",
+    pop_data_level = "area"
+  )
+  dt[, year := NULL]
+  data.table::setattr(dt, "surveyid_year", 2015)
   data.table::setattr(dt, "class", c("pipgd", "data.table", "data.frame"))
+  pop <- c("2015_rural" = 300, "2015_urban" = 100)
 
-  cpi <- make_cpi_vec()
-  ppp <- make_ppp_vec()
-  pop <- make_pop_vec()
+  result <- suppressMessages(pipdata:::deflation.pipgd(
+    dt, make_cpi_vec_subnational(), make_ppp_vec_subnational(), pop
+  ))
 
-  result <- pipdata:::deflation.pipgd(dt, cpi, ppp, pop)
+  expect_true(attr(result, "adj_pop"))
+  weights <- result[, .(weight = sum(weight)), by = .(area = as.character(area))]
+  expect_equal(weights[area == "rural", weight], 300)
+  expect_equal(weights[area == "urban", weight], 100)
 
-  expect_true("adj_pop" %in% names(attributes(result)))
+  # A grouped survey that PFW treats as one country keeps its weights.
+  national <- make_pipmd()
+  data.table::setattr(
+    national, "class", c("pipgd", "data.table", "data.frame")
+  )
+  result <- pipdata:::deflation.pipgd(
+    national, make_cpi_vec(), make_ppp_vec(), make_pop_vec()
+  )
   expect_false(attr(result, "adj_pop"))
+  # The price step orders the rows by welfare.
+  expect_equal(sort(result$weight), sort(national$weight))
 })
 
 # ---------------------------------------------------------------------------

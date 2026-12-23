@@ -677,36 +677,17 @@ safe_deflation <- function(dt, cpi, ppp, pop, deflation_fn) {
 
 #' Core deflation logic for grouped-data surveys
 #'
+#' Since the clean step turns a GROUP file into synthetic individual data
+#' (see `pd_synth_group_files()`), it is deflated like microdata. Its areas
+#' come with weight 1 per row: when PFW treats the survey by area, the
+#' population adjustment gives each area its population, so that the areas
+#' can be added up into the country.
+#'
 #' @inheritParams .deflation_pipmd_core
-#' @return Deflated `data.table` with `welfare_lcu` and `welfare_ppp_*`
-#'   columns plus factor-formatted character columns. Includes attributes:
-#'   - `welfare_vars`: character vector of welfare column names
-#'   - `adj_pop`: logical; always FALSE for grouped-data (no subnational support)
-#'   - `ppp_sort`: integer base year used for row sorting (e.g. `2017L`), or
-#'     `NULL` when no `welfare_ppp_*` columns are present
+#' @inherit .deflation_pipmd_core return
 #' @noRd
 .deflation_pipgd_core <- function(dt, cpi, ppp, pop) {
-  dt_c <- data.table::copy(dt)
-  cpi <- if (data.table::is.data.table(cpi)) data.table::copy(cpi) else cpi
-  ppp <- if (data.table::is.data.table(ppp)) data.table::copy(ppp) else ppp
-  pop <- if (data.table::is.data.table(pop)) data.table::copy(pop) else pop
-
-  dt_c <- add_aux(dt_c, ppp, cpi)
-  dt_c <- welfare_lcu(dt_c)
-  dt_c <- deflate_wlf(dt_c)
-
-  # Remove welfare column (welfare_lcu is the canonical version after deflation)
-  dt_c[, welfare := NULL]
-
-  result <- finalize_deflation_output(char_to_fct(dt_c))
-
-  # Set welfare_vars attribute (all columns starting with "welfare_")
-  # For grouped-data, population adjustment is never applied (always FALSE)
-  welfare_cols <- grep("^welfare_", names(result), value = TRUE)
-  data.table::setattr(result, "welfare_vars", welfare_cols)
-  data.table::setattr(result, "adj_pop", FALSE)
-
-  result
+  .deflation_pipmd_core(dt, cpi, ppp, pop)
 }
 
 
@@ -1252,14 +1233,22 @@ adjust_population <- function(df, pop) {
     return(df)
   }
 
-  # Named-vector path: names = "{year}_{reporting_level}"
-  if (!"year" %in% names(df)) {
+  # Named-vector path: names = "{year}_{reporting_level}". Synthetic data of
+  # a GROUP file has no year column: its year is the survey's.
+  survey_year <- if ("year" %in% names(df)) {
+    df$year[[1L]]
+  } else {
+    attr(df, "surveyid_year")
+  }
+  if (is.null(survey_year)) {
     cli::cli_abort(
-      "{.fn adjust_population} requires a {.field year} column in {.arg df}.",
+      paste(
+        "{.fn adjust_population} requires a {.field year} column or a",
+        "{.field surveyid_year} attribute in {.arg df}."
+      ),
       class = c("adjust_population", "piperr")
     )
   }
-  survey_year <- df$year[[1L]]
   nm <- names(pop)
   pop_years <- as.integer(sub("^([0-9]+)_.*$", "\\1", nm))
   pop_levels <- sub("^[0-9]+_(.+)$", "\\1", nm)
