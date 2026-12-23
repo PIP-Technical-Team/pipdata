@@ -1588,7 +1588,7 @@
     )
   )
 
-  worker_results <- lapply(seq_len(nrow(candidates)), function(index) {
+  worker_results <- pd_lapply(seq_len(nrow(candidates)), function(index) {
     candidate <- candidates[index]
     result <- tryCatch(
       .validate_one_gmd(
@@ -1613,7 +1613,14 @@
       ))
     }
     .normalize_dlw_validation_worker_result(result, candidate)
-  })
+  }, stores = "dlw")
+  # A copy of the session that ended without a result is a failure of its
+  # survey.
+  for (index in which(vapply(worker_results, is.null, logical(1)))) {
+    worker_results[[index]] <- .normalize_dlw_validation_worker_result(
+      NULL, candidates[index]
+    )
+  }
   statuses <- vapply(worker_results, `[[`, character(1), "status")
   survey_ids <- vapply(worker_results, `[[`, character(1), "survey_id")
   summary <- list(

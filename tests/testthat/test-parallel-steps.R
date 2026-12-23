@@ -115,3 +115,30 @@ test_that("Windows and an unset option mean one survey at a time", {
   withr::local_options(pipdata.workers = 0L)
   expect_identical(pd_workers(), 1L)
 })
+
+test_that("pd_lapply keeps the order, lists the files and shows a dead copy", {
+  skip_on_os("windows")
+  before <- nrow(stamp::st_catalog_query("pip_tm"))
+
+  results <- pd_lapply(
+    1:5,
+    function(i) {
+      if (i == 4L) {
+        tools::pskill(Sys.getpid(), tools::SIGKILL)
+      }
+      pd_save_receipt(data.table::data.table(x = i), sprintf("T%d", i), "pip_tm")
+      i
+    },
+    stores = "pip_tm",
+    workers = 2L,
+    every = 2L
+  )
+
+  expect_identical(results, list(1L, 2L, 3L, NULL, 5L))
+  expect_identical(nrow(stamp::st_catalog_query("pip_tm")), before + 4L)
+  # With one worker it is lapply().
+  expect_identical(
+    pd_lapply(1:2, function(i) Sys.getpid(), stores = "pip_tm", workers = 1L),
+    list(Sys.getpid(), Sys.getpid())
+  )
+})

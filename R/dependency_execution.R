@@ -1392,19 +1392,6 @@ pd_assert_write_allowed <- function(
   invisible(execution)
 }
 
-# How many surveys to work on at the same time (option `pipdata.workers`).
-# Windows cannot copy a running R session, so there it is always one.
-pd_workers <- function() {
-  workers <- as.integer(getOption("pipdata.workers", 1L))
-  if (identical(.Platform$OS.type, "windows") || is.na(workers)) {
-    return(1L)
-  }
-  return(max(1L, workers))
-}
-
-# Stores of the survey files: what the three steps read and write.
-.PD_SURVEY_STORES <- c("pip_pc", "pip_tm", "pip_meta", "pip_deflated")
-
 # Work on every unit and record the results a group at a time.
 #
 # `prepare(unit)` reads, calculates and saves the files of one survey;
@@ -1438,7 +1425,9 @@ pd_run_checkpoint_batches <- function(units, worker, checkpoint,
   if (!is.null(prepare) && workers > 1L && length(units) > 1L) {
     groups <- split(units, ceiling(seq_along(units) / checkpoint_n))
     for (group in groups) {
-      prepared <- pd_prepare_group(group, prepare, workers)
+      prepared <- pd_prepare_group(
+        group, prepare, workers, .PD_SURVEY_STORES
+      )
       pending <- list()
       for (i in seq_along(group)) {
         result <- worker(
@@ -1474,76 +1463,4 @@ pd_run_checkpoint_batches <- function(units, worker, checkpoint,
   }
   if (length(pending)) checkpoint(pending)
   invisible(NULL)
-}
-
-# Run `prepare()` for a group of units in copies of this session. The files
-# they save are listed once, here, when all have ended.
-pd_prepare_group <- function(units, prepare, workers) {
-  stamp::st_batch_start(.PD_SURVEY_STORES)
-  entries <- list()
-  on.exit(stamp::st_batch_finish(entries), add = TRUE)
-
-  prepared <- suppressWarnings(parallel::mclapply(
-    units,
-    pd_prepare_one,
-    prepare = prepare,
-    mc.cores = workers,
-    mc.preschedule = FALSE
-  ))
-  # A process that was killed leaves no list behind.
-  prepared <- lapply(prepared, function(one) if (is.list(one)) one)
-
-  entries <- unlist(lapply(prepared, `[[`, "entries"), recursive = FALSE)
-  for (one in prepared) {
-    pd_log_replay(one$log)
-  }
-
-  return(prepared)
-}
-
-# In a copy of the session: one unit's result, with what the main session has
-# to add to the lists of files and to the log.
-pd_prepare_one <- function(unit, prepare) {
-  log_rows <- pd_log_count()
-  started_at <- Sys.time()
-  value <- tryCatch(
-    list(result = prepare(unit)),
-    error = function(cnd) {
-      cnd$trace <- NULL
-      list(error = cnd)
-    }
-  )
-  value$started_at <- started_at
-  value$entries <- stamp::st_batch_take()
-  value$log <- pd_log_since(log_rows)
-
-  return(value)
-}
-
-# Result of one prepared unit. An error in it stops the run here, in the main
-# session, as it does with one worker.
-pd_prepared_result <- function(prepared, unit) {
-  if (!is.null(prepared$error)) {
-    rlang::cnd_signal(prepared$error)
-  }
-  result <- prepared$result
-  if (is.null(result)) {
-    result <- list(
-      success = FALSE,
-      condition = new_stage_condition_record(
-        severity = "error",
-        code = "pipdata_worker_ended",
-        message = "The process working on this survey ended without a result.",
-        stage = unit$stage[[1L]],
-        entity_id = unit$entity_id[[1L]],
-        survey_id = unit$survey_id[[1L]],
-        pip_id = unit$pip_id[[1L]],
-        operation = "worker",
-        recoverable = TRUE
-      )
-    )
-  }
-  attr(result, "started_at") <- prepared$started_at
-
-  return(result)
 }
