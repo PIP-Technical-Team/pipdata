@@ -12,7 +12,8 @@ pd_cpfw_merge(dt, pfw)
 \item{pfw}{PFW}
 }
 \value{
-list
+A list of survey files, each matched by \code{cache_id} to one PFW
+row. Missing, repeated or unmatched names stop the survey.
 }
 \description{
 Merge country/survey PFW info with dataliweb survey data

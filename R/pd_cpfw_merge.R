@@ -3,7 +3,8 @@
 #' @param dt DLW country/survey data
 #' @param pfw PFW
 #'
-#' @return list
+#' @return A list of survey files, each matched by `cache_id` to one PFW
+#'   row. Missing, repeated or unmatched names stop the survey.
 #' @export
 #'
 #' @examples
@@ -30,6 +31,19 @@ pd_cpfw_merge <- function(dt, pfw) {
   ## PFW for specific country --------
 
   cpfw <- get_country_pfw(dt, pfw)
+  # Splitting by cache_id can hide repeated PFW rows inside one list item.
+  # Check before the welfare split reads the flags of individual rows.
+  valid_names <- function(x) {
+    ids <- names(x)
+    !is.null(ids) && !anyNA(ids) && all(nzchar(ids)) && !anyDuplicated(ids)
+  }
+  if (!valid_names(cpfw) ||
+      !all(vapply(cpfw, function(row) isTRUE(nrow(row) == 1L), logical(1)))) {
+    rlang::abort(
+      "Each welfare file needs exactly one named PFW row.",
+      class = c("piperr", "no_unq_pfw")
+    )
+  }
   pd_check_file_year(dt, cpfw)
 
   #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -40,11 +54,14 @@ pd_cpfw_merge <- function(dt, pfw) {
   #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   ## Map survey to cpfw --------
 
-  lfs <- purrr::map2(.x = lf,
-                     .y =  cpfw,
-                     .f = cpfw_merge)
-
-  # lfs <- Filter(function(df) !all(is.na(df)), lfs)
+  # The split puts main welfare first, even when PFW lists it last.
+  if (!valid_names(lf) || !setequal(names(lf), names(cpfw))) {
+    rlang::abort(
+      "Welfare files and PFW rows need the same unique cache IDs.",
+      class = c("piperr", "no_unq_pfw")
+    )
+  }
+  lfs <- purrr::map2(lf, cpfw[names(lf)], cpfw_merge)
 
   #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   # Return   ---------
