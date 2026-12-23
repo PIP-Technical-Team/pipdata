@@ -78,7 +78,9 @@ pd_split_alt_welfare <- function(dt, cpfw) {
 
   l <- list(dt, dta)
 
-  names(l) <- sapply(cpfw, `[[`, "cache_id")
+  # Each file takes the name of its own PFW row. PFW may list the
+  # alternative welfare first, so its order is not the order of `l`.
+  names(l) <- c(mcpfw$cache_id, scpfw$cache_id)
 
   # Return ------------
 
