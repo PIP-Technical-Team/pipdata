@@ -304,6 +304,29 @@ test_that("the record needs the estimate tables and reports what they lack", {
   expect_false("mean" %in% missing$estimate)
 })
 
+test_that("the auxiliary files are found when the drive has another name", {
+  # The same store, saved through one address and read through another, as
+  # when macOS gives the network drive another name.
+  root <- local_record_stores()
+  write_aux()
+  saved <- pd_release_aux_rows()
+
+  other <- file.path(withr::local_tempdir(), "aux")
+  fs::dir_copy(file.path(root, "aux"), other)
+  registry <- getFromNamespace(".stamp_aliases", "stamp")
+  rm(list = "aux", envir = registry)
+  stamp::st_init(other, alias = "aux", verbose = FALSE)
+
+  found <- pd_release_aux_rows()
+  expect_identical(found, saved)
+  expect_false(anyNA(found$version_id))
+
+  # A measure that is not in the store has no version, and says so.
+  absent <- pd_release_aux_rows(c("pfw", "gdp"))[pip_id == "gdp"]
+  expect_true(is.na(absent$version_id))
+  expect_match(absent$reason, "not in the auxiliary store")
+})
+
 test_that("the record stops when the saved PFW is not the file on GitHub", {
   local_record_stores()
   pip_id <- "COL_2020_GEIH_INC_GPWG"

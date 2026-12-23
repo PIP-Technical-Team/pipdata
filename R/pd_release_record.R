@@ -260,42 +260,28 @@ pd_release_read <- function(pip_id, kind, record_version = NULL) {
 # holds now. A measure that is missing gets an empty version, so the record
 # stops and names it.
 pd_release_aux_rows <- function(measures = c("cpi", "ppp", "pop", "pfw")) {
-  catalog <- data.table::as.data.table(stamp::st_catalog_query(alias = "aux"))
-  # pd_release_read() reads <measure>.qs2 at the root of the store, so only
-  # those files count.
-  root <- fs::path_norm(stamp::st_alias_get("aux")$root)
-  catalog <- catalog[
-    tolower(fs::path_ext(path)) == "qs2" &
-      fs::path_norm(fs::path_dir(path)) == root
-  ]
-  catalog[, measure := tolower(fs::path_ext_remove(fs::path_file(path)))]
-
   rows <- lapply(measures, function(selected) {
-    found <- catalog[measure == selected]
-    if (nrow(found) == 1L) {
-      return(data.table::data.table(
-        pip_id = selected,
-        kind = "aux",
-        alias = "aux",
-        version_id = found$version_id,
-        content_hash = found$content_hash,
-        reason = NA_character_
-      ))
-    }
+    # stamp is asked for the file by its place in the store. The store's list
+    # of files names each one by the address it was saved from, and that
+    # changes with the computer and with the name of the network drive.
+    versions <- data.table::as.data.table(
+      stamp::st_versions(paste0(selected, ".qs2"), alias = "aux")
+    )
     data.table::data.table(
       pip_id = selected,
       kind = "aux",
       alias = "aux",
-      version_id = NA_character_,
-      content_hash = NA_character_,
-      reason = sprintf("(%d files in the auxiliary store)", nrow(found))
+      version_id = as.character(versions$version_id)[1L],
+      content_hash = as.character(versions$content_hash)[1L],
+      reason = if (nrow(versions)) NA_character_ else
+        "(not in the auxiliary store)"
     )
   }) |>
     data.table::rbindlist()
 
   if (anyNA(rows[pip_id == "pfw", version_id])) {
     rlang::abort(
-      "The release record was not saved: no single PFW in the auxiliary store.",
+      "The release record was not saved: no PFW in the auxiliary store.",
       class = c("pipdata_release_record_error", "piperr")
     )
   }
