@@ -349,6 +349,23 @@ survey_ids_from_inventory <- function(inventory,
                                       surveys      = NULL,
                                       module       = NULL,
                                       welfare_type = NULL) {
+  .filter_inventory(inventory, surveys, module, welfare_type)[["survey_id"]]
+}
+
+
+#' Filter inventory rows by surveys / module / welfare_type
+#'
+#' Returns the matching inventory *rows*. Callers that need pip_ids must use
+#' these rows directly: one survey_id maps to several pip_ids (ALL/GPWG,
+#' INC/CON), so re-selecting by survey_id would discard the filters.
+#'
+#' @inheritParams survey_ids_from_inventory
+#' @return Filtered copy of `inventory`.
+#' @keywords internal
+.filter_inventory <- function(inventory,
+                              surveys      = NULL,
+                              module       = NULL,
+                              welfare_type = NULL) {
 
   if (!data.table::is.data.table(inventory)) {
     cli::cli_abort(
@@ -397,7 +414,10 @@ survey_ids_from_inventory <- function(inventory,
         "{.arg inventory} must contain a {.field module} column to filter by module."
       )
     }
-    dt <- dt[toupper(get("module")) %in% toupper(module)]
+    # Compute the index OUTSIDE dt[...]: inside it, `module` resolves to the
+    # column, not the argument, making the filter a silent no-op.
+    keep <- toupper(dt[["module"]]) %in% toupper(module)
+    dt   <- dt[keep]
   }
 
   if (!is.null(welfare_type)) {
@@ -409,14 +429,15 @@ survey_ids_from_inventory <- function(inventory,
         "{.arg inventory} must contain a {.field welfare_type} column to filter by welfare type."
       )
     }
-    dt <- dt[welfare_type %in% toupper(welfare_type)]
+    keep <- toupper(dt[["welfare_type"]]) %in% toupper(welfare_type)
+    dt   <- dt[keep]
   }
 
   if (nrow(dt) == 0L) {
     cli::cli_warn("No surveys match the given filters. Returning empty vector.")
   }
 
-  dt[["survey_id"]]
+  dt
 }
 
 
@@ -521,15 +542,19 @@ generate_arrow_dataset <- function(survey_ids,
 
   # --- Normalise survey_ids input -------------------------------------------
   inventory <- NULL
+  filtered  <- FALSE
 
   if (data.table::is.data.table(survey_ids)) {
-    inventory  <- data.table::copy(survey_ids)
-    survey_ids <- survey_ids_from_inventory(
-      inventory,
+    # Keep the filtered ROWS: survey_id is not unique per pip_id, so the
+    # module / welfare_type filters would be lost by re-selecting on it.
+    inventory  <- .filter_inventory(
+      survey_ids,
       surveys      = surveys,
       module       = module,
       welfare_type = welfare_type
     )
+    survey_ids <- inventory[["survey_id"]]
+    filtered   <- TRUE
   }
 
   # --- Input validation -----------------------------------------------------
@@ -561,8 +586,13 @@ generate_arrow_dataset <- function(survey_ids,
     ))
   }
 
+  sel <- if (filtered) {
+    !is.na(inventory$pip_id)
+  } else {
+    !is.na(inventory$pip_id) & inventory$survey_id %in% survey_ids
+  }
   pip_rows <- inventory[
-    !is.na(pip_id) & survey_id %in% survey_ids,
+    sel,
     .(survey_id, pip_id, country_code, surveyid_year,
       welfare_type, survey_acronym, vermast, veralt, collection, module)
   ]

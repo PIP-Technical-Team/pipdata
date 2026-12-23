@@ -499,7 +499,9 @@ validate_schema_conformance <- function(dt) {
 #' ready for [write_survey_parquet()].
 #'
 #' **Steps applied in order:**
-#' 1.  Inject metadata attributes as columns.
+#' 1.  Inject metadata attributes as columns. (Step 0, before this: any
+#'     source `female`, `male`, `urban`, `rural` columns are dropped from the
+#'     working copy — these are reserved derived columns.)
 #' 1b. Normalise welfare_type to "INC" or "CON".
 #' 2.  Drop columns not in schema + welfare_vars (warn).
 #' 3.  Drop optional schema columns that are entirely NA (warn).
@@ -509,7 +511,7 @@ validate_schema_conformance <- function(dt) {
 #'     any factor label is not found in the mapping.
 #' 4c. Derive binary columns female, male, urban, rural from the integer-coded
 #'     gender and area columns. Only created when source column is present and
-#'     binary column is in the piptm schema.
+#'     binary column is in the piptm schema; never taken from source columns.
 #' 5.  Assert full schema conformance — collect ALL violations, then abort.
 #'
 #' @param data   A `data.table` from `pipload::load_pip_deflated_data()`.
@@ -547,6 +549,13 @@ prepare_for_arrow <- function(data, pip_id) {
 
   # Work on a copy — caller's object is never modified
   dt <- data.table::copy(data)
+
+  # ---- Step 0: drop RESERVED derived columns from source -------------------
+  # female/male/urban/rural are always derived from gender/area (step 4c).
+  # Identically named source columns may mean something else, so they are
+  # never passed through — not even when gender/area is absent.
+  reserved <- intersect(c("female", "male", "urban", "rural"), names(dt))
+  if (length(reserved) > 0L) dt[, (reserved) := NULL]
 
   # ---- Step 1: inject metadata attributes as columns ----------------------
   inject_metadata_cols(dt, pip_id)

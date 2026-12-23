@@ -194,3 +194,73 @@ test_that("all 18 new int32 column names are allowed by prepare_for_arrow()", {
     pipdata::prepare_for_arrow(dt, pip_id = "KAZ_2006_HBS_CON_ALL")
   )
 })
+
+# ===========================================================================
+# Bug fix: female/male/urban/rural are RESERVED derived columns.
+# They must always be derived from gender/area and never pass through from
+# identically named source columns (EGY_2004_HIECS_CON_ALL regression).
+# ===========================================================================
+
+test_that("source female/male/urban/rural are replaced by values derived from gender/area", {
+  dt <- make_deflated_dt()
+  dt[, gender := factor(c("female", "male", NA), levels = c("female", "male"))]
+  dt[, area   := factor(c("rural", "urban", NA), levels = c("rural", "urban"))]
+  # Conflicting source values (all 9 / reversed) must be ignored
+  dt[, female := c(9L, 9L, 9L)]
+  dt[, male   := c(0L, 0L, 1L)]
+  dt[, urban  := c(1L, 0L, 1L)]
+  dt[, rural  := c(0L, 1L, 0L)]
+
+  res <- pipdata::prepare_for_arrow(dt, pip_id = "KAZ_2006_HBS_CON_ALL")
+
+  expect_identical(res$female, c(1L, 0L, NA))
+  expect_identical(res$male,   c(0L, 1L, NA))
+  expect_identical(res$rural,  c(1L, 0L, NA))
+  expect_identical(res$urban,  c(0L, 1L, NA))
+})
+
+test_that("missing gender => no female/male even when source columns exist", {
+  dt <- make_deflated_dt()
+  dt[, female := c(1L, 0L, 1L)]
+  dt[, male   := c(0L, 1L, 0L)]
+  dt[, area   := factor(c("rural", "urban", "urban"), levels = c("rural", "urban"))]
+
+  res <- pipdata::prepare_for_arrow(dt, pip_id = "KAZ_2006_HBS_CON_ALL")
+
+  expect_false(any(c("female", "male") %in% names(res)))
+  expect_identical(res$urban, c(0L, 1L, 1L))
+  expect_identical(res$rural, c(1L, 0L, 0L))
+})
+
+test_that("missing area => no urban/rural even when source columns exist", {
+  dt <- make_deflated_dt()
+  dt[, urban  := c(1L, 0L, 1L)]
+  dt[, rural  := c(0L, 1L, 0L)]
+  dt[, gender := factor(c("male", "female", "male"), levels = c("female", "male"))]
+
+  res <- pipdata::prepare_for_arrow(dt, pip_id = "KAZ_2006_HBS_CON_ALL")
+
+  expect_false(any(c("urban", "rural") %in% names(res)))
+  expect_identical(res$female, c(0L, 1L, 0L))
+  expect_identical(res$male,   c(1L, 0L, 1L))
+})
+
+test_that("EGY pattern (haven_labelled female, factor area, no gender) passes validation", {
+  dt <- make_deflated_dt()
+  dt[, female := haven::labelled(c(0, 1, 1), labels = c(male = 0, female = 1))]
+  dt[, area   := factor(c("urban", "rural", "urban"), levels = c("rural", "urban"))]
+
+  expect_no_error(
+    res <- pipdata::prepare_for_arrow(dt, pip_id = "EGY_2004_HIECS_CON_ALL")
+  )
+  expect_false(any(c("female", "male") %in% names(res)))
+  expect_identical(res$urban, c(1L, 0L, 1L))
+  expect_identical(res$rural, c(0L, 1L, 0L))
+})
+
+test_that("prepare_for_arrow does not modify the caller's source binary columns", {
+  dt <- make_deflated_dt()
+  dt[, female := c(9L, 9L, 9L)]
+  pipdata::prepare_for_arrow(dt, pip_id = "KAZ_2006_HBS_CON_ALL")
+  expect_identical(dt$female, c(9L, 9L, 9L))
+})

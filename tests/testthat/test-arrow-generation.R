@@ -368,3 +368,87 @@ test_that("generate_arrow_dataset calls load_pip_deflated_data with pip_id", {
   expect_length(calls_captured, 1L)
   expect_equal(calls_captured[[1L]]$id_name, "ARG_2003_EPHC-S2_INC_ALL")
 })
+
+# ---------------------------------------------------------------------------
+# Bug fix: module / welfare_type filters must survive pip_id resolution.
+# ALL and GPWG (and INC/CON) rows share one survey_id; re-selecting rows by
+# survey_id %in% survey_ids silently re-admitted excluded pip_ids.
+# ---------------------------------------------------------------------------
+
+make_shared_survey_inv <- function() {
+  sid <- "EGY_2004_HIECS_V01_M_V05_A_GMD_ALL"
+  data.table::data.table(
+    survey_id      = rep(sid, 4L),
+    pip_id         = c("EGY_2004_HIECS_CON_ALL", "EGY_2004_HIECS_CON_GPWG",
+                       "EGY_2004_HIECS_INC_ALL", "EGY_2004_HIECS_INC_GPWG"),
+    country_code   = "EGY",
+    surveyid_year  = 2004L,
+    welfare_type   = c("CON", "CON", "INC", "INC"),
+    survey_acronym = "HIECS",
+    vermast        = "v01",
+    veralt         = "v05",
+    collection     = "GMD",
+    module         = c("ALL", "GPWG", "ALL", "GPWG")
+  )
+}
+
+test_that("generate_arrow_dataset processes only pip_ids matching module and welfare_type", {
+  loaded  <- character(0L)
+  written <- character(0L)
+
+  local_mocked_bindings(
+    load_pip_deflated_data = function(id_name, ...) {
+      loaded <<- c(loaded, id_name)
+      data.table::data.table(x = 1)
+    },
+    load_pip_master_inventory = function(...) stop("must not load inventory"),
+    .package = "pipload"
+  )
+  local_mocked_bindings(
+    prepare_for_arrow    = function(data, pip_id) pip_id,
+    write_survey_parquet = function(dt, ...) {
+      written <<- c(written, dt)
+      data.table::data.table(pip_id = dt, status = "written")
+    },
+    .package = "pipdata"
+  )
+
+  res <- generate_arrow_dataset(
+    make_shared_survey_inv(),
+    arrow_repo_path = withr::local_tempdir(),
+    surveys         = c(EGY = 2004),
+    module          = "ALL",
+    welfare_type    = "CON",
+    overwrite       = TRUE
+  )
+
+  expect_identical(loaded,  "EGY_2004_HIECS_CON_ALL")
+  expect_identical(written, "EGY_2004_HIECS_CON_ALL")
+  expect_identical(res$pip_id, "EGY_2004_HIECS_CON_ALL")
+})
+
+test_that("generate_arrow_dataset module filter alone keeps both welfare types, no GPWG", {
+  loaded <- character(0L)
+  local_mocked_bindings(
+    load_pip_deflated_data = function(id_name, ...) {
+      loaded <<- c(loaded, id_name)
+      stop("stub")
+    },
+    .package = "pipload"
+  )
+  suppressWarnings(generate_arrow_dataset(
+    make_shared_survey_inv(),
+    arrow_repo_path = withr::local_tempdir(),
+    module          = "ALL"
+  ))
+  expect_setequal(loaded, c("EGY_2004_HIECS_CON_ALL", "EGY_2004_HIECS_INC_ALL"))
+})
+
+test_that("survey_ids_from_inventory applies module/welfare_type to rows (no column/arg collision)", {
+  inv <- make_shared_survey_inv()
+  inv[, survey_id := paste0(survey_id, "_", seq_len(.N))]
+  expect_identical(
+    survey_ids_from_inventory(inv, module = "ALL", welfare_type = "con"),
+    inv[pip_id == "EGY_2004_HIECS_CON_ALL", survey_id]
+  )
+})
