@@ -138,3 +138,24 @@ test_that("CPI and population are those of the years PFW gives", {
     filter_aux_data("cpi", cpi, survey), class = "pipdata_dependency_input_missing"
   )
 })
+
+test_that("PPP defaults must be unique within a year and reporting level", {
+  id <- list(country_code = "AAA")
+  ppp <- data.table::data.table(
+    country_code = "AAA", ppp_year = 2021L,
+    release_version = c("01", "02"), adaptation_version = "02",
+    reporting_level = c("rural", "urban"), ppp = c(1, 2),
+    ppp_default_by_year = TRUE
+  )
+  expect_identical(
+    add_attr(id, "ppp", ppp, "country_code")$ppp,
+    c(ppp_2021_01_02_rural = 1, ppp_2021_02_02_urban = 2)
+  )
+  ppp[, reporting_level := "national"]
+  expect_error(
+    filter_aux_data("ppp", ppp, id),
+    "ppp_2021_01_02.*ppp_2021_02_02", class = "pipdata_entity_input_error"
+  )
+  ppp[, ppp_default_by_year := NULL]
+  expect_identical(nrow(filter_aux_data("ppp", ppp, id)), 2L)
+})

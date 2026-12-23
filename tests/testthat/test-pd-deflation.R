@@ -1082,3 +1082,16 @@ test_that("ppp_sort reflects the newest base year when multiple ppp years presen
 
   expect_identical(attr(result, "ppp_sort"), 2017L)
 })
+
+test_that("a grouped survey needs the population of every synthetic area", {
+  grouped <- make_pipmd(area = c("rural", "rural", "urban"))
+  grouped[, year := NULL]
+  data.table::setattr(grouped, "synthetic", TRUE)
+  data.table::setattr(grouped, "class", c("pipgd", "data.table", "data.frame"))
+  expect_error(
+    .deflation_pipgd_core(
+      grouped, make_cpi_vec(), make_ppp_vec(), c("2015_rural" = 300)
+    ),
+    "urban", class = "adjust_population"
+  )
+})

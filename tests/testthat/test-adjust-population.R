@@ -142,3 +142,36 @@ test_that("output retains all original columns plus pop_fact", {
       names(result)
   ))
 })
+
+test_that("each area needs a population and a positive finite total weight", {
+  survey <- make_df(c("rural", "urban", "urban"), c(1, 1, 1))
+  survey[, `:=`(year = survey_year, area = reporting_level)]
+  vector <- c("2010_rural" = 100, "2010_urban" = 200)
+  table <- make_pop(2010L, c(100, 200), c("rural", "urban"))
+  check_urban <- function(df, pop) {
+    expect_error(
+      adjust_population(df, pop), "urban", class = "adjust_population"
+    )
+  }
+  check_urban(survey, vector[1])
+  check_urban(survey, table[1])
+  expect_no_warning(check_urban(survey, table[0]))
+  for (bad in c(NA_real_, NaN, Inf, -Inf, 0, -1)) {
+    vector[2] <- bad
+    table[2, pop := bad]
+    check_urban(survey, vector)
+    check_urban(survey, table)
+    invalid <- data.table::copy(survey)
+    invalid[area == "urban", weight := bad]
+    check_urban(invalid, c("2010_rural" = 100, "2010_urban" = 200))
+    check_urban(invalid, make_pop(2010L, c(100, 200), c("rural", "urban")))
+  }
+  # One missing weight is enough; one person with weight zero is not a fault.
+  survey[2, weight := NA_real_]
+  check_urban(survey, c("2010_rural" = 100, "2010_urban" = 200))
+  survey[2, weight := 0]
+  expect_equal(
+    adjust_population(survey, c("2010_rural" = 100, "2010_urban" = 200))$weight,
+    c(100, 0, 200)
+  )
+})

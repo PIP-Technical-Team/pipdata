@@ -124,7 +124,9 @@ add_attr <- function(ls, measure, aux_data, keys) {
 #' Applies measure-specific filtering logic: CPI is filtered by
 #' country, survey year, and survey acronym; PPP by country only (with a
 #' computed `ppp_version` column), keeping the default version of each PPP
-#' year; population, GDP, and PCE by country and reporting year. The 2005 PPP
+#' year and reporting level. Competing defaults stop the survey. Without
+#' `ppp_default_by_year`, all versions are kept. Population, GDP and PCE
+#' are filtered by country and reporting year. The 2005 PPP
 #' round is left out of CPI and PPP.
 #'
 #' The years come from PFW, not from the survey ID. They differ for surveys
@@ -198,6 +200,19 @@ filter_aux_data <- function(measure, aux_data, id) {
     # says, and an old version without a value stops no survey.
     if ("ppp_default_by_year" %in% names(aux_data)) {
       aux_data <- collapse::fsubset(aux_data, ppp_default_by_year %in% TRUE)
+      # Urban and rural prices may each have their own default.
+      versions <- unique(aux_data[, .(ppp_year, reporting_level, ppp_version)])
+      conflicts <- versions[
+        , if (.N > 1L) .(ppp_version), by = .(ppp_year, reporting_level)
+      ]
+      if (nrow(conflicts)) {
+        pd_entity_input_abort(
+          paste(
+            "Conflicting default PPP versions:", toString(conflicts$ppp_version)
+          ),
+          class = "pipdata_dependency_input_ambiguous"
+        )
+      }
     }
   } else if (measure %in% c("pop", "gdp", "pce")) {
     # Filter for population, GDP, and PCE data

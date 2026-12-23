@@ -24,7 +24,9 @@ survey identifiers.
 Applies measure-specific filtering logic: CPI is filtered by
 country, survey year, and survey acronym; PPP by country only (with a
 computed \code{ppp_version} column), keeping the default version of each PPP
-year; population, GDP, and PCE by country and reporting year. The 2005 PPP
+year and reporting level. Competing defaults stop the survey. Without
+\code{ppp_default_by_year}, all versions are kept. Population, GDP and PCE
+are filtered by country and reporting year. The 2005 PPP
 round is left out of CPI and PPP.
 }
 \details{

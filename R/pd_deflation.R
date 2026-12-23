@@ -1183,30 +1183,49 @@ get_welfare_ppp <- function(dt_wlcu, base_year) {
 #' the closest year to `survey_year` is used as the WDI population figure;
 #' when multiple entries tie on distance they are inverse-distance-weighted.
 #'
-#' Helper moved here from pd_add_pip_vars.R (archived 2026-04-30) since
-#' pd_deflation.R is the only active caller. Not exported.
+#' Every area needs a matching population. The selected population and the
+#' area's total survey weight must be finite and positive. An error names the
+#' affected area.
 #'
 #' @param df  A `data.table` with columns `country_code`, `year`,
 #'   `area`, and `weight`. The `area` column holds per-row level values
 #'   (`"rural"`, `"urban"`) that must match the suffix keys in the named `pop`
 #'   vector. The caller passes a copy so reference-semantics mutation does not
-#'   affect the source object.
+#'   affect the source object. With a population table, the survey uses
+#'   `survey_year` and `reporting_level` in place of `year` and `area`.
 #' @param pop Named numeric vector or a `data.table` with columns
 #'   `country_code`, `year`, `pop_data_level`, and `pop`.
 #' @return `df` with `weight` rescaled to match the WDI population figure.
 #' @noRd
 adjust_population <- function(df, pop) {
 
+  check_positive <- function(value, area, field) {
+    invalid <- !is.finite(value) | value <= 0
+    if (!length(value) || any(invalid)) {
+      affected <- if (length(value)) area[invalid] else area
+      rlang::abort(
+        paste("Missing or invalid", field, "for area", toString(unique(affected))),
+        class = c("adjust_population", "piperr")
+      )
+    }
+  }
+
   if (data.table::is.data.table(pop)) {
-    # Legacy data.table path — original implementation.
+    # Without na.rm: a missing weight makes the area's total missing.
     spop <- df[,
-      .(weight = sum(weight, na.rm = TRUE)),
+      .(weight = sum(weight)),
       by = c("country_code", "survey_year", "reporting_level")
     ]
     # Rename pop_data_level → reporting_level for a clean two-key join
     # (avoids by.x/by.y recycling warning in joyn 0.3.0).
     pop_r <- data.table::copy(pop)
     data.table::setnames(pop_r, "pop_data_level", "reporting_level")
+    # The inner join would drop unmatched areas before year selection.
+    missing <- spop[!pop_r, on = .(country_code, reporting_level)]
+    if (nrow(missing)) {
+      check_positive(NULL, missing$reporting_level, "population")
+    }
+    check_positive(spop$weight, spop$reporting_level, "survey weight")
     dpop <- joyn::inner_join(
       x = pop_r,
       y = spop,
@@ -1224,6 +1243,8 @@ adjust_population <- function(df, pop) {
       ][,
         wght := data.table::fifelse(diff_year == 0, 1, 1 / diff_year)
       ]
+    # Check all selected years before averaging tied populations.
+    check_positive(dpop$pop, dpop$reporting_level, "population")
     fact <-
       dpop[,
         lapply(.SD, stats::weighted.mean, w = wght),
@@ -1268,9 +1289,7 @@ adjust_population <- function(df, pop) {
 
   # Use the area column as the grouping key. For subnational surveys the area
   # column holds per-row values ("rural", "urban") that match the pop vector
-  # keys (e.g. "2015_rural"). adjust_population() is only called when
-  # pop_data_level resolves through data_level_column() (currently only
-  # "area") in .deflation_pipmd_core; this consumer remains area-specific.
+  # keys (e.g. "2015_rural"), including for synthetic grouped surveys.
   if (!"area" %in% names(df)) {
     cli::cli_abort(
       "{.fn adjust_population} requires an {.field area} column in {.arg df}.",
@@ -1278,21 +1297,22 @@ adjust_population <- function(df, pop) {
     )
   }
 
-  spop <- df[,
-    .(weight = sum(weight, na.rm = TRUE)),
-    by = "area"
-  ]
+  # Without na.rm: a missing weight makes the area's total missing. A person
+  # with weight zero is allowed, as in the check of a cleaned file.
+  spop <- df[, .(weight = sum(weight)), by = "area"]
+  check_positive(spop$weight, spop$area, "survey weight")
 
   fact_rows <- lapply(spop$area, function(rl) {
-    idx <- pop_levels == rl
-    if (!any(idx)) {
-      return(NULL)
+    idx <- which(pop_levels == rl)
+    if (!length(idx)) {
+      check_positive(NULL, rl, "population")
     }
     yrs <- pop_years[idx]
     vals <- pop[idx]
     diffs <- abs(yrs - survey_year)
     min_d <- min(diffs)
     keep <- diffs == min_d
+    check_positive(vals[keep], pop_levels[idx][keep], "population")
     if (sum(keep) == 1L || min_d == 0L) {
       pop_val <- vals[which(keep)[[1L]]]
     } else {
@@ -1303,14 +1323,7 @@ adjust_population <- function(df, pop) {
     data.table::data.table(area = rl, pop_fact = pop_val / sw)
   })
 
-  fact <- data.table::rbindlist(Filter(Negate(is.null), fact_rows))
-
-  if (nrow(fact) == 0L) {
-    cli::cli_abort(
-      "No population data found for area levels in survey.",
-      class = c("adjust_population", "piperr")
-    )
-  }
+  fact <- data.table::rbindlist(fact_rows)
 
   df <- joyn::left_join(
     x = df,
