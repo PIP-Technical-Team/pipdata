@@ -816,7 +816,28 @@ test_that("the areas of a grouped survey get the weight of their population", {
   expect_equal(weights[area == "rural", weight], 300)
   expect_equal(weights[area == "urban", weight], 100)
 
-  # A grouped survey that PFW treats as one country keeps its weights.
+  # PFW may report the country only (Indonesia 1984): its synthetic rural and
+  # urban areas still need their population to add up into the country.
+  one_level <- make_pipmd(
+    welfare = c(5, 10, 20), weight = c(1, 1, 1),
+    area = c("rural", "rural", "urban")
+  )
+  one_level[, year := NULL]
+  data.table::setattr(one_level, "surveyid_year", 2015)
+  data.table::setattr(one_level, "synthetic", TRUE)
+  data.table::setattr(
+    one_level, "class", c("pipgd", "data.table", "data.frame")
+  )
+  result <- suppressMessages(pipdata:::deflation.pipgd(
+    one_level, make_cpi_vec(), make_ppp_vec(),
+    c(pop, "2015_national" = 400)
+  ))
+  expect_true(attr(result, "adj_pop"))
+  weights <- result[, .(weight = sum(weight)), by = .(area = as.character(area))]
+  expect_equal(weights[area == "rural", weight], 300)
+  expect_equal(weights[area == "urban", weight], 100)
+
+  # A grouped survey without areas keeps its weights.
   national <- make_pipmd()
   data.table::setattr(
     national, "class", c("pipgd", "data.table", "data.frame")

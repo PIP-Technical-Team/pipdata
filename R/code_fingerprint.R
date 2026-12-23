@@ -31,6 +31,7 @@
               ".load_deflation_aux", "deflation", "deflation.pipmd",
               "deflation.pipgd", "safe_deflation", ".validate_deflation_input",
               ".deflation_pipmd_core", ".deflation_pipgd_core",
+              "pd_has_synthetic_areas",
               "finalize_deflation_output", "add_aux", "welfare_lcu",
                "deflate_wlf", "get_welfare_ppp", "char_to_fct",
                "ppp_to_wide", "add_cpi",

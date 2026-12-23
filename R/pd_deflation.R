@@ -651,10 +651,11 @@ safe_deflation <- function(dt, cpi, ppp, pop, deflation_fn) {
   dt_c <- welfare_lcu(dt_c)
   dt_c <- deflate_wlf(dt_c)
 
-  # Track whether population adjustment was applied. adj_pop is TRUE iff
-  # pop_data_level is a registered column-pointer sentinel resolved by
-  # data_level_column() (currently only "area").
-  adj_pop <- !is.na(data_level_column(attr(dt_c, "pop_data_level")))
+  # Track whether population adjustment was applied: when pop_data_level is a
+  # registered column-pointer sentinel resolved by data_level_column()
+  # (currently only "area"), or when the areas are synthetic.
+  adj_pop <- !is.na(data_level_column(attr(dt_c, "pop_data_level"))) ||
+    pd_has_synthetic_areas(dt_c)
 
   # Branch on the survey's own pop_data_level attr — handles the mixed-domain
   # case where reporting_level == 2 but pop_data_level == "national" correctly.
@@ -679,15 +680,23 @@ safe_deflation <- function(dt, cpi, ppp, pop, deflation_fn) {
 #'
 #' Since the clean step turns a GROUP file into synthetic individual data
 #' (see `pd_synth_group_files()`), it is deflated like microdata. Its areas
-#' come with weight 1 per row: when PFW treats the survey by area, the
-#' population adjustment gives each area its population, so that the areas
-#' can be added up into the country.
+#' come with weight 1 per row: the population adjustment gives each area its
+#' population, so that the areas can be added up into the country. This does
+#' not depend on the population domain in PFW, which only says whether the
+#' areas are also reported.
 #'
 #' @inheritParams .deflation_pipmd_core
 #' @inherit .deflation_pipmd_core return
 #' @noRd
 .deflation_pipgd_core <- function(dt, cpi, ppp, pop) {
   .deflation_pipmd_core(dt, cpi, ppp, pop)
+}
+
+# Does this survey hold the synthetic data of several areas? The clean step
+# gives every row weight 1, so rural and urban would count the same.
+pd_has_synthetic_areas <- function(dt) {
+  isTRUE(attr(dt, "synthetic")) && "area" %in% names(dt) &&
+    collapse::fnunique(as.character(dt$area)) > 1L
 }
 
 
