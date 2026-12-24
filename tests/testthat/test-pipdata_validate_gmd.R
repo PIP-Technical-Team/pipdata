@@ -1660,3 +1660,28 @@ test_that("a country scope validates only the files of that country", {
     "BOL_2020_EH_V01_M_V01_A_GMD_ALL"
   )
 })
+
+test_that("validation can read Stata labels without a preceding download", {
+  # Recreate a saved column without loading haven to construct it.
+  labelled <- structure(
+    1, labels = c(yes = 1), class = c("haven_labelled", "vctrs_vctr", "double")
+  )
+  testthat::local_mocked_bindings(
+    load_dlw_data = function(...) data.table::data.table(answer = labelled),
+    .package = "pipload"
+  )
+  testthat::local_mocked_bindings(
+    st_info = function(...) list(),
+    .package = "stamp"
+  )
+  converted <- NULL
+  testthat::local_mocked_bindings(
+    dlw_validation_engine = function(out, ...) {
+      converted <<- as.character(out$answer)
+      rlang::abort("Stop after conversion")
+    },
+    .package = "pipdata"
+  )
+  .validate_one_gmd(make_validation_acquisition()[1L], 1L, FALSE)
+  expect_identical(converted, "1")
+})

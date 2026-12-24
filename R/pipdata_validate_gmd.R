@@ -591,6 +591,9 @@
     )
   }
   file_id <- tolower(fs::path_ext_remove(candidate$FileName[[1L]]))
+  # A validation-only session or a separate worker may never have downloaded
+  # a file. Register haven's methods for saved Stata labels before reading.
+  loadNamespace("haven")
   data_result <- tryCatch(
     pipload::load_dlw_data(id_name = file_id, verbose = verbose),
     error = function(e) e
