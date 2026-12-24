@@ -35,6 +35,10 @@ local_estimate_stores <- function(env = parent.frame()) {
     survey_acronym = c("GEIH", "EPHC", "CNIHS", "ENAHO"),
     welfare_type = c("income", "income", "consumption", "income"),
     survey_coverage = c("national", "urban", "national", "national"),
+    use_microdata = c(1L, 1L, 0L, 1L),
+    use_groupdata = c(0L, 0L, 1L, 0L),
+    use_bin = 0L,
+    use_imputed = 0L,
     inpovcal = c(1L, 1L, 1L, 0L)
   )
   pipload::pip_write(pfw, "pfw", alias = "aux", verbose = FALSE)
@@ -436,4 +440,49 @@ test_that("imputation labels follow each area's rows and each price order", {
   expect_equal(gini[reporting_level != "national", gini], rep(0.125, 4))
   means <- read_estimate("mean")
   expect_equal(means[reporting_level == "national", mean], c(6.75, 5))
+})
+
+test_that("PFW selects one module, including for imputed microdata", {
+  local_estimate_stores()
+  pfw <- pipload::pip_read("pfw", alias = "aux", verbose = FALSE)
+  pfw[country_code == "COL", use_imputed := 1L]
+  ids <- c(COL, sub("GPWG", "BIN", COL), sub("GPWG", "HIST", COL),
+           sub("GPWG", "HIST", ARG), CHN, sub("GROUP", "GPWG", CHN))
+  master <- data.table::data.table(pip_id = ids, version_id_deflated = "v1")
+  files <- pd_release_processed_files(master, pd_release_pfw_keys(pfw, NULL))
+  expect_setequal(pd_estimate_inputs(files, pfw)$pip_id, ids[c(1, 4, 5)])
+
+  pfw[country_code == "COL", `:=`(
+    use_microdata = 0L, use_imputed = 0L, use_bin = 1L
+  )]
+  expect_setequal(pd_estimate_inputs(files, pfw)$pip_id, ids[c(2, 4, 5)])
+})
+
+test_that("all seven tables drop old choices only in the countries run", {
+  local_estimate_stores()
+  ids <- c(COL, ARG, sub("GPWG", "BIN", COL), sub("GPWG", "HIST", ARG))
+  master <- data.table::rbindlist(lapply(ids, write_adjusted,
+                                        welfare = c(2, 8), weight = c(1, 2)))
+  pd_survey_estimates(master = master[1:2], verbose = FALSE)
+  original <- lapply(stats::setNames(nm = names(.PD_ESTIMATES)), read_estimate)
+  # Recreate the extra rows saved before selection by PFW.
+  old <- lapply(original, function(table) {
+    extra <- data.table::copy(table)
+    extra[, pip_id := ids[match(pip_id, ids) + 2L]]
+    extra[, module := sub("^.*_", "", pip_id)]
+    extra[, version_id_deflated := master$version_id_deflated[match(pip_id, ids)]]
+    rbind(table, extra)
+  })
+  pd_estimate_save(old)
+
+  limited <- pd_survey_estimates("COL", master, verbose = FALSE)
+  expect_identical(unique(limited$files$status), "current")
+  for (name in names(old)) {
+    expect_equal(read_estimate(name), old[[name]][pip_id != ids[3]])
+  }
+  full <- pd_survey_estimates(master = master, verbose = FALSE)
+  expect_identical(unique(full$files$status), "current")
+  for (name in names(original)) {
+    expect_equal(read_estimate(name), original[[name]])
+  }
 })

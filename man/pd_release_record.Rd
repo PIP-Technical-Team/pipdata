@@ -30,8 +30,8 @@ the record, a \code{data.table} with the columns \code{pip_id} (for \code{"aux"}
 the measure: \code{"cpi"}, \code{"ppp"}, \code{"pop"} or \code{"pfw"}; for \code{"estimate"}
 rows, the estimate, such as \code{"gini"}), \code{kind}, \code{alias}, \code{version_id} and
 \code{content_hash}; \code{pfw_without_files}, the surveys PFW lists that have no
-processed file (\code{country_code}, \code{surveyid_year}, \code{survey_acronym},
-\code{welfare_type}); and \code{files_without_estimates}, the processed files that
+requested file (\code{country_code}, \code{surveyid_year}, \code{survey_acronym},
+\code{welfare_type}); and \code{files_without_estimates}, the selected files that
 lack an estimate (\code{pip_id}, \code{estimate}). The last two are reported, not
 recorded, and do not stop the record.
 }

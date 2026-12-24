@@ -37,10 +37,13 @@ file and estimate (\code{pip_id}, \code{estimate}, \code{status}: \code{"calcula
 \code{"current"} or \code{"failed"}, and \code{message}, the reason of a failure).
 }
 \description{
-For each poverty-calculator file of a survey in the release's PFW that has
-a price-adjusted version, reads that exact version once, calculates the
-estimates with pipster and saves them through stamp. Table Maker files
-(module \code{ALL}) are the same surveys in another form and are not used.
+For each survey in the release's PFW, reads the exact price-adjusted
+version of the requested file once, calculates estimates with pipster
+and saves them through stamp. \code{use_bin} selects BIN and \code{use_groupdata}
+selects GROUP. \code{use_microdata} selects GPWG when available and HIST
+otherwise, including when \code{use_imputed} is set. A survey without the
+requested file has no estimates and appears in the release record's
+\code{pfw_without_files} report.
 }
 \details{
 For imputed welfare, each estimate is calculated separately for each

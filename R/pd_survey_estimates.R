@@ -106,10 +106,13 @@
 
 #' Calculate and save the estimates of each survey
 #'
-#' For each poverty-calculator file of a survey in the release's PFW that has
-#' a price-adjusted version, reads that exact version once, calculates the
-#' estimates with pipster and saves them through stamp. Table Maker files
-#' (module `ALL`) are the same surveys in another form and are not used.
+#' For each survey in the release's PFW, reads the exact price-adjusted
+#' version of the requested file once, calculates estimates with pipster
+#' and saves them through stamp. `use_bin` selects BIN and `use_groupdata`
+#' selects GROUP. `use_microdata` selects GPWG when available and HIST
+#' otherwise, including when `use_imputed` is set. A survey without the
+#' requested file has no estimates and appears in the release record's
+#' `pfw_without_files` report.
 #'
 #' For imputed welfare, each estimate is calculated separately for each
 #' imputation and averaged with equal weights within each level and price year.
@@ -297,7 +300,7 @@ pd_estimate_files <- function(master, countries) {
   return(pd_estimate_inputs(files, pfw))
 }
 
-# Use the same PFW coverage for the calculation and the release record.
+# Use the same PFW file and coverage for the calculation and the release record.
 pd_estimate_inputs <- function(files, pfw) {
   files <- files[pd_clean_store(pip_id) == "pip_pc"]
   coverage <- data.table::as.data.table(pfw)[inpovcal == 1, .(
@@ -305,15 +308,23 @@ pd_estimate_inputs <- function(files, pfw) {
     surveyid_year = as.integer(surveyid_year),
     survey_acronym = toupper(as.character(survey_acronym)),
     welfare_type = tolower(as.character(welfare_type)),
-    coverage = tolower(as.character(survey_coverage))
+    coverage = tolower(as.character(survey_coverage)),
+    # Imputation changes the calculation within microdata, not the file.
+    requested = data.table::fcase(
+      use_microdata == 1, "GPWG",
+      use_bin == 1, "BIN",
+      use_groupdata == 1, "GROUP"
+    )
   )]
-  keys <- setdiff(names(coverage), "coverage")
-  files[
-    coverage,
-    coverage := i.coverage,
-    on = keys
-  ]
+  keys <- setdiff(names(coverage), c("coverage", "requested"))
+  files <- files[coverage, on = keys, nomatch = NULL]
   files[, module := toupper(sub("^.*_", "", pip_id))]
+  # HIST supplies microdata only until GPWG is available for this survey.
+  files[, has_gpwg := "GPWG" %in% module, by = keys]
+  files <- files[
+    module == requested |
+      (requested == "GPWG" & module == "HIST" & !has_gpwg)
+  ]
 
   return(files[, c(
     "pip_id", keys, "module", "coverage", "version_id_deflated"

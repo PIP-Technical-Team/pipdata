@@ -49,8 +49,8 @@
 #'   the measure: `"cpi"`, `"ppp"`, `"pop"` or `"pfw"`; for `"estimate"`
 #'   rows, the estimate, such as `"gini"`), `kind`, `alias`, `version_id` and
 #'   `content_hash`; `pfw_without_files`, the surveys PFW lists that have no
-#'   processed file (`country_code`, `surveyid_year`, `survey_acronym`,
-#'   `welfare_type`); and `files_without_estimates`, the processed files that
+#'   requested file (`country_code`, `surveyid_year`, `survey_acronym`,
+#'   `welfare_type`); and `files_without_estimates`, the selected files that
 #'   lack an estimate (`pip_id`, `estimate`). The last two are reported, not
 #'   recorded, and do not stop the record.
 #'
@@ -94,7 +94,8 @@ pd_release_record <- function(
       class = c("pipdata_release_record_error", "piperr")
     )
   }
-  pfw_without_files <- listed[!files, on = names(listed)]
+  inputs <- pd_estimate_inputs(files, pfw)
+  pfw_without_files <- listed[!inputs, on = names(listed)]
 
   surveys <- data.table::rbindlist(list(
     files[, .(
@@ -120,7 +121,7 @@ pd_release_record <- function(
     )]
   ))
   surveys[, reason := "(no version in the shared list)"]
-  estimates <- pd_release_estimates(pd_estimate_inputs(files, pfw), countries)
+  estimates <- pd_release_estimates(inputs, countries)
 
   record <- data.table::rbindlist(
     list(surveys, estimates$rows, aux),
@@ -170,7 +171,7 @@ pd_release_record <- function(
     cli::cli_inform(c(
       "i" = "Release record {saved$version_id}: {paste(counts$kind, counts$N, collapse = ', ')}.",
       "i" = if (isTRUE(saved$skipped)) "Nothing changed; the saved record is kept.",
-      "i" = "PFW surveys without a processed file: {nrow(pfw_without_files)}.",
+      "i" = "PFW surveys without the requested file: {nrow(pfw_without_files)}.",
       "i" = "Estimates missing for a processed file: {nrow(estimates$missing)}."
     ))
   }

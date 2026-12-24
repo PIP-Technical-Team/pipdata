@@ -38,6 +38,9 @@
 
 ## New features
 
+* `pd_survey_estimates()` uses only the file requested by PFW for each
+  survey. `pd_release_record()` reports surveys missing that file.
+
 * Add exported `pd_run_pipeline()`, a C2-authoritative incremental executor for
   the durable `clean`, `metadata`, and `deflate` nodes. It reports cached,
   runnable, failed, and blocked units in a compact typed aggregate; performs

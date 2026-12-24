@@ -87,6 +87,10 @@ write_aux <- function(gh = PFW_GH) {
     survey_acronym = c("GEIH", "ENH", "ENAHO", "EH"),
     welfare_type = c("income", "income", "income", "consumption"),
     survey_coverage = "national",
+    use_microdata = 1L,
+    use_groupdata = 0L,
+    use_bin = 0L,
+    use_imputed = 0L,
     inpovcal = c(1L, 1L, 0L, 1L)
   )
   write_one(pfw, "pfw", "aux", metadata = list(gh = gh))
@@ -568,4 +572,20 @@ test_that("the record uses the same latest table as the estimates stage", {
     updated$tables[estimate == "poverty", version_id]
   )
   expect_identical(pd_release_read("poverty", "estimate")$poverty_line, c(5, 5))
+})
+
+test_that("a wrong module is a PFW gap and never an estimate", {
+  local_record_stores()
+  local_github()
+  write_aux()
+  ids <- c("COL_2020_GEIH_INC_GPWG", "COL_2020_GEIH_INC_HIST",
+           "BOL_2020_EH_CON_BIN")
+  master <- data.table::rbindlist(lapply(ids, write_processed,
+                                        welfare = c(2, 8), weight = c(1, 2)))
+  result <- pd_survey_estimates(master = master, verbose = FALSE)
+  expect_identical(unique(result$files$pip_id), ids[1])
+  saved <- pd_release_record(master = master, verbose = FALSE)
+  expect_setequal(saved$pfw_without_files$survey_acronym, c("ENH", "EH"))
+  expect_equal(nrow(saved$files_without_estimates), 0L)
+  expect_setequal(saved$record[kind == "data", pip_id], ids)
 })
