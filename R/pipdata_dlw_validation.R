@@ -568,7 +568,25 @@ dlw_validation_engine <- function(dlw_data, svy_id, module) {
     validation_record <- data.table::rbindlist(list(validation_record, dup_row), fill = TRUE, ignore.attr = TRUE)
   }
 
-  err_t <- validation_record[, .(table_name, message, type)]
+  # The count of violations is a whole number. When every check passes there
+  # is no count and the column arrives as a logical NA; keep one type, so that
+  # the reports of different surveys can be combined.
+  if (is.logical(validation_record[["num.violations"]])) {
+    validation_record[, num.violations := as.integer(num.violations)]
+  }
+
+  # Two entries of the specification can run the same check on one variable
+  # (for example `welfare_type` matches a numeric and a character pattern).
+  # The persisted report keeps each such result once, so the summary returned
+  # here counts it once too; the accumulated record keeps every row.
+  report_columns <- setdiff(
+    names(validation_record),
+    c("assertion.id", "call", "error_df")
+  )
+  err_t <- unique(
+    validation_record,
+    by = report_columns
+  )[, .(table_name, message, type)]
 
   pd_env_append("validation_report", validation_record)
 
