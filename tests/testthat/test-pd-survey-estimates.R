@@ -410,3 +410,30 @@ test_that("the method changes with row selection, ordering and area rules", {
     })
   }
 })
+
+test_that("imputation labels follow each area's rows and each price order", {
+  local_estimate_stores()
+  # In each area one draw is equal and the other has a Gini of 1/4.
+  survey <- data.table::data.table(
+    area = rep(c("urban", "rural"), each = 4),
+    sim = rep(c(2, 1), 4),
+    weight = rep(c(1, 3), 4),
+    welfare_ppp_2021_01_02 = c(9, 4, 3, 4, 12, 2, 4, 2),
+    welfare_ppp_2017_01_01 = c(3, 8, 9, 8, 4, 5, 12, 5)
+  )
+  data.table::setattr(survey, "pop_data_level", "area")
+  data.table::setattr(survey, "distribution_type", "imputed")
+  saved <- pipload::pip_write(
+    survey, COL, alias = "pip_deflated", verbose = FALSE
+  )
+  master <- data.table::data.table(
+    pip_id = COL, version_id_deflated = saved$version_id
+  )
+  pd_survey_estimates(
+    master = master, estimates = c("gini", "mean"), verbose = FALSE
+  )
+  gini <- read_estimate("gini")
+  expect_equal(gini[reporting_level != "national", gini], rep(0.125, 4))
+  means <- read_estimate("mean")
+  expect_equal(means[reporting_level == "national", mean], c(6.75, 5))
+})

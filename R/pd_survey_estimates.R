@@ -111,6 +111,9 @@
 #' estimates with pipster and saves them through stamp. Table Maker files
 #' (module `ALL`) are the same surveys in another form and are not used.
 #'
+#' For imputed welfare, each estimate is calculated separately for each
+#' imputation and averaged with equal weights within each level and price year.
+#'
 #' There is one saved table per estimate, `estimate_<name>.qs2`, in the
 #' release's inventory store (`"pip_inv"`), with the rows of every survey:
 #'
@@ -331,7 +334,10 @@ pd_estimate_method <- function(name) {
   lines <- if (identical(name, "poverty")) .PD_POVERTY_LINES
 
   preparation <- lapply(
-    list(pd_estimate_file, pd_estimate_levels, data_level_column),
+    list(
+      pd_estimate_file, pd_estimate_levels, data_level_column,
+      pipster::pipmd_imputations
+    ),
     pd_canonical_function
   )
   return(pd_hash_object(list(
@@ -491,6 +497,14 @@ pd_estimate_file <- function(file, wanted, methods) {
       if (!"weight" %in% names(survey)) {
         rlang::abort("The price-adjusted file has no weight column.")
       }
+      # Datalibweb calls the imputation label sim.
+      imputation <- NULL
+      if (identical(attr(survey, "distribution_type"), "imputed")) {
+        imputation <- survey[["imputation_id"]] %||% survey[["sim"]]
+        if (is.null(imputation)) {
+          rlang::abort("Imputed welfare has no imputation label.")
+        }
+      }
       survey
     },
     error = function(cnd) cnd
@@ -518,17 +532,21 @@ pd_estimate_file <- function(file, wanted, methods) {
       # Ordered by welfare once for all the estimates.
       welfare <- as.numeric(survey[[column]])[level_rows]
       weight <- level_weight
+      draw <- imputation[level_rows]
       if (is.unsorted(welfare, na.rm = TRUE)) {
         ascending <- order(welfare)
         welfare <- welfare[ascending]
         weight <- weight[ascending]
+        draw <- draw[ascending]
       }
       ppp_year <- as.integer(
         sub("^welfare_ppp_([0-9]{4}).*$", "\\1", column)
       )
       for (name in setdiff(wanted, names(failures))) {
         value <- tryCatch(
-          .PD_ESTIMATES[[name]]$compute(welfare, weight, ppp_year),
+          pipster::pipmd_imputations(
+            welfare, weight, draw, .PD_ESTIMATES[[name]]$compute, ppp_year
+          ),
           error = function(cnd) cnd
         )
         if (inherits(value, "error")) {

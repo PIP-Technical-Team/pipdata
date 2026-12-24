@@ -43,6 +43,9 @@ estimates with pipster and saves them through stamp. Table Maker files
 (module \code{ALL}) are the same surveys in another form and are not used.
 }
 \details{
+For imputed welfare, each estimate is calculated separately for each
+imputation and averaged with equal weights within each level and price year.
+
 There is one saved table per estimate, \verb{estimate_<name>.qs2}, in the
 release's inventory store (\code{"pip_inv"}), with the rows of every survey:
 \itemize{
