@@ -48,7 +48,7 @@ Remotes:
     github::PIP-Technical-Team/pipfun@c31f7f12b346f4a5dd25813cbf0724443aacd651,
     github::PIP-Technical-Team/pipaux@088d7fcde073d4a92b80c6364cf9fcc43cad47f0,
     worldbank/dlw,
-    github::randrescastaneda/stamp@71a137bc36d8a23080d334462b36ca66a916a7e7,
+    github::randrescastaneda/stamp@615d88beed0025c971586cf08fec8d867c788627,
     github::PIP-Technical-Team/pipster@c0e404ffef9290de597081a371bf9868dfaafa2a
 URL: https://pip-technical-team.github.io/pipdata/
 Config/roxygen2/version: 8.0.0
