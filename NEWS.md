@@ -1,5 +1,9 @@
 # pipdata 1.0.0
 
+* `pd_release_record()` stops when an auxiliary table that the surveys use is
+  not current, or when the session reads the tables of another release. Before,
+  a table whose update failed entered the record with its earlier version.
+
 ## Breaking changes
 
 * Remove `copy_dlw_metadata()` because its cross-release artifact and

@@ -48,6 +48,11 @@ release branch on GitHub (the \code{gh_raw_sha} pipaux saves with it); when it
 is not, or when GitHub cannot be reached, it stops: run the \code{aux} stage
 again first.
 
+It also stops when one of the auxiliary tables that the surveys use is not
+current: something it is made from changed, or its last update failed. The
+earlier version of such a table is still in the store, and would be recorded
+as if it were the right one. \code{\link[pipaux:aux_pending]{pipaux::aux_pending()}} says which ones.
+
 The record lists, for each processed file of a survey that the release's
 PFW lists (rows with \code{inpovcal == 1}; country, survey year, survey
 acronym and welfare type must match): the cleaned data (\code{"data"}), its

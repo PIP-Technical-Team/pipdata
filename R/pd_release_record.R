@@ -11,6 +11,11 @@
 #' is not, or when GitHub cannot be reached, it stops: run the `aux` stage
 #' again first.
 #'
+#' It also stops when one of the auxiliary tables that the surveys use is not
+#' current: something it is made from changed, or its last update failed. The
+#' earlier version of such a table is still in the store, and would be recorded
+#' as if it were the right one. [pipaux::aux_pending()] says which ones.
+#'
 #' The record lists, for each processed file of a survey that the release's
 #' PFW lists (rows with `inpovcal == 1`; country, survey year, survey
 #' acronym and welfare type must match): the cleaned data (`"data"`), its
@@ -71,6 +76,7 @@ pd_release_record <- function(
   countries <- .normalize_dlw_countries(countries)
   .pd_register_pipeline_stores(only_missing = TRUE)
 
+  pd_release_aux_check()
   aux <- pd_release_aux_rows()
   pd_release_pfw_check(aux[pip_id == "pfw", version_id])
   pfw <- pipload::pip_read(
@@ -268,6 +274,55 @@ pd_release_read <- function(pip_id, kind, record_version = NULL) {
     ]
   }
   return(result)
+}
+
+# Stops when the auxiliary tables in the store are not the ones the release
+# should have. Nothing is changed.
+pd_release_aux_check <- function() {
+  # The store called "aux" is the one registered first in this R session. After
+  # a change of release it can still be that of the earlier one.
+  store <- pd_aux_store_folders()
+  if (!identical(store$registered, store$active)) {
+    rlang::abort(
+      paste(
+        "The release record was not saved: this session reads the auxiliary",
+        "tables of another release. Start a new R session."
+      ),
+      class = c("pipdata_release_record_error", "piperr")
+    )
+  }
+
+  pending <- pd_pending_aux(.PD_PIPELINE_MEASURES)
+  if (nrow(pending) > 0L) {
+    rlang::abort(
+      c(
+        "The release record was not saved: auxiliary tables are not current.",
+        stats::setNames(
+          paste0(pending$measure, ": ", pending$reason),
+          rep("x", nrow(pending))
+        ),
+        "i" = "Run the `aux` stage, then `process`, `estimates` and `record`."
+      ),
+      class = c("pipdata_release_record_error", "piperr")
+    )
+  }
+  return(invisible(TRUE))
+}
+
+# Two functions of their own, so that tests can replace them.
+pd_pending_aux <- function(measures) {
+  pipaux::aux_pending(measures)
+}
+
+pd_aux_store_folders <- function() {
+  list(
+    registered = as.character(
+      fs::path_real(stamp::st_alias_get("aux")$root)
+    ),
+    active = as.character(
+      fs::path_real(pipfun::get_pip_folders("aux_data", verbose = FALSE))
+    )
+  )
 }
 
 # CPI, PPP, population and PFW: the version the release's auxiliary store

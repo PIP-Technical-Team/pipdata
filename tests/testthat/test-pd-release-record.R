@@ -60,15 +60,35 @@ PFW_GH <- list(
 )
 
 # GitHub, replaced: the PFW file on the release branch has this SHA (or the
-# lookup fails with this error).
+# lookup fails with this error). Every auxiliary table is current.
 local_github <- function(sha = "sha-saved", error = NULL,
                          env = parent.frame()) {
+  local_aux_state(env = env)
   testthat::local_mocked_bindings(
     pd_github_file_sha = function(owner, repo, branch, file_path) {
       if (!is.null(error)) {
         rlang::abort(error)
       }
       sha
+    },
+    .env = env
+  )
+}
+
+# pipaux, replaced: these tables are not current (none, by default).
+local_aux_state <- function(pending = character(), same_release = TRUE,
+                            env = parent.frame()) {
+  testthat::local_mocked_bindings(
+    pd_pending_aux = function(measures) {
+      found <- intersect(measures, pending)
+      data.table::data.table(
+        measure = found,
+        status = rep("run", length(found)),
+        reason = rep("request_changed", length(found))
+      )
+    },
+    pd_aux_store_folders = function() {
+      list(registered = "a", active = if (same_release) "a" else "b")
     },
     .env = env
   )
@@ -329,6 +349,44 @@ test_that("the auxiliary files are found when the drive has another name", {
   absent <- pd_release_aux_rows(c("pfw", "gdp"))[pip_id == "gdp"]
   expect_true(is.na(absent$version_id))
   expect_match(absent$reason, "not in the auxiliary store")
+})
+
+test_that("the record stops when an auxiliary table is not current", {
+  local_record_stores()
+  local_github()
+  write_aux()
+  master <- write_processed("COL_2020_GEIH_INC_GPWG", c(1, 3), c(1, 3))
+  pd_survey_estimates(master = master, verbose = FALSE)
+
+  # Every table that the surveys read counts, also the means of grouped data
+  for (table in c("cpi", "gdp", "gdm")) {
+    local_aux_state(pending = table)
+    expect_error(
+      pd_release_record(master = master, verbose = FALSE),
+      paste0(table, ": request_changed"),
+      class = "pipdata_release_record_error"
+    )
+  }
+  expect_identical(count_record_versions(), 0L)
+
+  # A table that the surveys do not read does not stop it
+  local_aux_state(pending = "npl")
+  pd_release_record(master = master, verbose = FALSE)
+  expect_identical(count_record_versions(), 1L)
+})
+
+test_that("the record stops when the store is that of another release", {
+  local_record_stores()
+  local_github()
+  local_aux_state(same_release = FALSE)
+  write_aux()
+  master <- write_processed("COL_2020_GEIH_INC_GPWG", c(1, 3), c(1, 3))
+  expect_error(
+    pd_release_record(master = master, verbose = FALSE),
+    "another release",
+    class = "pipdata_release_record_error"
+  )
+  expect_identical(count_record_versions(), 0L)
 })
 
 test_that("the record stops when the saved PFW is not the file on GitHub", {
